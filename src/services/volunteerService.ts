@@ -12,6 +12,7 @@ import {
   cancelCertificateInRegistry,
   deleteCertificateFromRegistry
 } from './certificateRegistryService';
+import { getCertificateDirectDownloadUrl, getCertificateVerifyUrl } from '../utils/appUrl';
 
 export const VOLUNTEER_STORAGE_KEY = 'jjf_volunteers';
 
@@ -351,7 +352,8 @@ export function deleteVolunteer(id: string): boolean {
 export function generateVolunteerApprovalWhatsAppUrl(vol: Volunteer): string {
   const cleanMobile = cleanPhoneNumber(vol.phone);
   const cardId = vol.id.includes('VOL') ? vol.id.replace(/VOL/g, 'ID') : vol.id;
-  const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'https://jeevanjyotifoundation.org';
+  const directDownloadUrl = getCertificateDirectDownloadUrl(cardId, cleanMobile);
+  const verifyUrl = getCertificateVerifyUrl(vol.id);
 
   const message = `*जीवन ज्योति फाउंडेशन (पंजीकृत ट्रस्ट)*
 मीरांपुर, मोहम्मदाबाद, गाजीपुर (उ.प्र.)
@@ -369,10 +371,10 @@ export function generateVolunteerApprovalWhatsAppUrl(vol: Volunteer): string {
 
 📜 *दस्तावेज डाउनलोड लिंक्स:*
 1. *पहचान पत्र (I-Card)* एवं *नियुक्ति पत्र (Appointment Letter)* डाउनलोड करने हेतु:
-${baseUrl}/?phone=${cleanMobile}#downloads
+${directDownloadUrl}
 
 2. *सार्वजनिक क्यूआर सत्यापन लिंक:*
-${baseUrl}/?verify=${encodeURIComponent(vol.id)}
+${verifyUrl}
 
 मानव सेवा व राष्ट्र निर्माण के इस पुनीत अभियान में आपका स्वागत है।
 

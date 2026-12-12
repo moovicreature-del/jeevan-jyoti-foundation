@@ -2,8 +2,13 @@ import { Volunteer, DonationRecord, TaskRecord, FestivalGreetingRecord } from '.
 import { INITIAL_VOLUNTEERS, INITIAL_TASKS } from '../data/taskData';
 import { DONORS_DATA } from '../data/donorsData';
 import { db, isMockFirebase } from '../lib/firebase';
-import { collection, doc, getDocs, setDoc, deleteDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc, deleteDoc, query, where } from 'firebase/firestore';
 import { archiveCertificateToPublicArchive } from './publicVerifiedArchiveService';
+import {
+  OFFICIAL_PUBLIC_APP_URL,
+  getCertificateDirectDownloadUrl,
+  getCertificateVerifyUrl
+} from '../utils/appUrl';
 
 export type CertificateCategoryType =
   | 'volunteer_cert'
@@ -628,12 +633,7 @@ export async function deleteCertificateFromRegistry(certId: string): Promise<boo
  * Construct public direct download/verification link for certificate
  */
 export function getCertificateDownloadUrl(certId: string, phone?: string): string {
-  const baseUrl = typeof window !== 'undefined' && window.location.origin
-    ? window.location.origin
-    : 'https://jeevanjyotifoundation.org';
-  const cleanPhone = phone ? normalizePhoneNumber(phone) : '';
-  const phoneParam = cleanPhone ? `&phone=${encodeURIComponent(cleanPhone)}` : '';
-  return `${baseUrl}/?downloadCert=${encodeURIComponent(certId)}${phoneParam}`;
+  return getCertificateDirectDownloadUrl(certId, phone);
 }
 
 /**
@@ -642,6 +642,7 @@ export function getCertificateDownloadUrl(certId: string, phone?: string): strin
 export function getCertificateApprovalWhatsAppUrl(cert: RegisteredCertificateItem): string {
   const cleanPhone = normalizePhoneNumber(cert.phone) || '8052361666';
   const downloadUrl = getCertificateDownloadUrl(cert.id, cleanPhone);
+  const verifyUrl = getCertificateVerifyUrl(cert.id);
 
   const message = `*जीवन ज्योति फाउंडेशन (रजि. ग़ाज़ीपुर, उत्तर प्रदेश, भारत)*\n` +
     `आधिकारिक सूचना: *प्रमाण पत्र स्वीकृति (Approval Successful)*\n\n` +
@@ -653,9 +654,11 @@ export function getCertificateApprovalWhatsAppUrl(cert: RegisteredCertificateIte
     `📱 *पंजीकृत मोबाइल:* +91 ${cleanPhone}\n\n` +
     `📥 *सीधा प्रमाण पत्र डाउनलोड लिंक:*\n` +
     `${downloadUrl}\n\n` +
+    `🔍 *ऑनलाइन सत्यापन लिंक:*\n` +
+    `${verifyUrl}\n\n` +
     `नोट: आप सीधे वेबसाइट पर जाकर भी अपने पंजीकृत नंबर (+91 ${cleanPhone}) पर OTP सत्यापन करके इसे कभी भी डाउनलोड व प्रिंट कर सकते हैं।\n\n` +
     `✨ हेल्पलाइन: (+91) 8052361666\n` +
-    `🌐 अधिकृत पोर्टल: jeevanjyotifoundation.org`;
+    `🌐 अधिकृत पोर्टल: ${OFFICIAL_PUBLIC_APP_URL}`;
 
   return `https://api.whatsapp.com/send?phone=91${cleanPhone}&text=${encodeURIComponent(message)}`;
 }
@@ -754,7 +757,9 @@ export async function syncCertificatesFromFirestore(): Promise<RegisteredCertifi
           }
         });
 
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        } catch {}
         return merged;
       }
     }
@@ -762,6 +767,94 @@ export async function syncCertificatesFromFirestore(): Promise<RegisteredCertifi
     console.debug('Firestore fetch skipped/cached:', err);
   }
   return getAllRegisteredCertificates();
+}
+
+/**
+ * Fetch a single certificate directly from Firestore by ID (cross-device lookup)
+ */
+export async function fetchCertificateFromFirestoreById(certId: string): Promise<RegisteredCertificateItem | null> {
+  const normId = normalizeCertificateId(certId);
+  if (!normId) return null;
+
+  const localFirst = getCertificateById(normId);
+  if (!db || isMockFirebase) return localFirst;
+
+  const candidateIds = Array.from(
+    new Set([
+      normId.replace(/[\/\s#?&]/g, '_'),
+      certId.trim().replace(/[\/\s#?&]/g, '_')
+    ])
+  );
+
+  for (const safeDocId of candidateIds) {
+    try {
+      const docRef = doc(db, FIRESTORE_COLLECTION, safeDocId);
+      const snap = await getDoc(docRef);
+      if (snap.exists()) {
+        const cloudItem = snap.data() as RegisteredCertificateItem;
+        if (cloudItem && cloudItem.id && !isDummyCertificate(cloudItem)) {
+          const current = getAllRegisteredCertificates();
+          const idx = current.findIndex((c) => normalizeCertificateId(c.id) === normalizeCertificateId(cloudItem.id));
+          if (idx >= 0) {
+            current[idx] = { ...current[idx], ...cloudItem };
+          } else {
+            current.unshift(cloudItem);
+          }
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+          } catch {}
+          return cloudItem;
+        }
+      }
+    } catch (err) {
+      console.debug('Firestore direct doc lookup note:', err);
+    }
+  }
+
+  // Fallback: full collection sync for fuzzy/uppercase matching
+  await syncCertificatesFromFirestore();
+  return getCertificateById(normId);
+}
+
+/**
+ * Sync certificates for a specific 10-digit phone number from Firestore (for direct download links across devices)
+ */
+export async function syncCertificatesByPhoneFromFirestore(phone: string): Promise<RegisteredCertificateItem[]> {
+  const clean = normalizePhoneNumber(phone);
+  if (!clean || clean.length !== 10) return [];
+
+  if (db && !isMockFirebase) {
+    try {
+      const colRef = collection(db, FIRESTORE_COLLECTION);
+      const phoneQ = query(colRef, where('phone', '==', clean));
+      const snap = await getDocs(phoneQ);
+      if (!snap.empty) {
+        const current = getAllRegisteredCertificates();
+        const merged = [...current];
+        snap.forEach((d) => {
+          const cloudItem = d.data() as RegisteredCertificateItem;
+          if (cloudItem && cloudItem.id && !isDummyCertificate(cloudItem)) {
+            const idx = merged.findIndex((m) => normalizeCertificateId(m.id) === normalizeCertificateId(cloudItem.id));
+            if (idx >= 0) {
+              merged[idx] = { ...merged[idx], ...cloudItem };
+            } else {
+              merged.unshift(cloudItem);
+            }
+          }
+        });
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        } catch {}
+      } else {
+        await syncCertificatesFromFirestore();
+      }
+    } catch (err) {
+      console.debug('Firestore phone sync note:', err);
+      await syncCertificatesFromFirestore().catch(() => {});
+    }
+  }
+
+  return getCertificatesByPhone(clean);
 }
 
 /**
@@ -1000,7 +1093,7 @@ export async function verifyCertificateWithServerQR(
       },
       body: JSON.stringify({
         certificateId: certId,
-        qrData: qrData || `https://jeevanjyotifoundation.org/?verify=${encodeURIComponent(certId)}`,
+        qrData: qrData || getCertificateVerifyUrl(certId),
         recipientName: clientRecord?.recipientName,
         phone: clientRecord?.phone,
         format,
@@ -1023,8 +1116,8 @@ export async function verifyCertificateWithServerQR(
     return data;
   } catch (err: any) {
     console.warn('Server QR verification fallback to verified store:', err);
-    // Secure fallback: verify against local cached verified database
-    const local = getCertificateById(certId);
+    // Secure fallback: verify against local cached or Firestore verified database
+    const local = getCertificateById(certId) || (await fetchCertificateFromFirestoreById(certId));
     if (local) {
       return {
         success: true,

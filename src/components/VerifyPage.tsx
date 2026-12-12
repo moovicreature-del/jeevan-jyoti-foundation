@@ -38,6 +38,7 @@ import { BrandLogo } from './common/BrandLogo';
 import {
   getCertificateById,
   syncCertificatesFromFirestore,
+  fetchCertificateFromFirestoreById,
   verifyCertificateWithServerQR,
   RegisteredCertificateItem
 } from '../services/certificateRegistryService';
@@ -47,15 +48,24 @@ import {
   PublicArchivedCertificate,
   generateVerificationHash
 } from '../services/publicVerifiedArchiveService';
+import { findStaffMember, syncStaffFromCloud } from '../services/staffService';
+import { fetchRemoteMembers, getMemberById } from '../services/membershipService';
+import {
+  getCertificateVerifyUrl,
+  getCertificateDirectDownloadUrl,
+  getStaffDirectDownloadUrl
+} from '../utils/appUrl';
 
 interface VerifyPageProps {
   initialCertId?: string;
   onBack?: () => void;
+  onDownloadCertificate?: (info: { certId: string; type?: string; phone?: string }) => void;
 }
 
 export const VerifyPage: React.FC<VerifyPageProps> = ({
   initialCertId = '',
-  onBack
+  onBack,
+  onDownloadCertificate
 }) => {
   const [certIdInput, setCertIdInput] = useState(initialCertId);
   const [searchedId, setSearchedId] = useState(initialCertId);
@@ -122,106 +132,298 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({
     setIsVerifying(true);
 
     try {
-      // 1. Try server/cryptographic verification if available
-      await verifyCertificateWithServerQR(query).catch(() => null);
-    } catch (e) {
-      console.warn('Server verification notice:', e);
-    }
+      // 1. Run parallel cross-device Firestore lookup & server verification
+      const [directFirestoreItem, pubArchived] = await Promise.all([
+        fetchCertificateFromFirestoreById(query).catch(() => null),
+        fetchPublicArchivedCertificate(query).catch(() => null),
+        syncStaffFromCloud(query).catch(() => []),
+        fetchRemoteMembers().catch(() => []),
+        verifyCertificateWithServerQR(query).catch(() => null)
+      ]);
 
-    // 2. Query certificate registry service (Searches Local, Cloud & Standard dataset)
-    const regItem: RegisteredCertificateItem | null = getCertificateById(query);
+      if (pubArchived) {
+        setPublicArchiveItem(pubArchived);
+      }
 
-    if (regItem) {
-      const rawVol = regItem.rawVolunteer;
-      const rawDon = regItem.rawDonation;
-      const rawTask = regItem.rawTask;
-      const rawGreet = regItem.rawGreeting;
+      // 2. Query certificate registry service (now hydrated from Firestore)
+      let regItem: RegisteredCertificateItem | null =
+        getCertificateById(query) || directFirestoreItem || pubArchived?.rawRecord || null;
 
-      // Extract address components if available
-      const fullAddress =
-        rawVol?.wardOrVillage && rawVol?.block && rawVol?.district
-          ? `${rawVol.wardOrVillage}, ब्लॉक: ${rawVol.block}, जिला: ${rawVol.district} (${rawVol.state || 'उत्तर प्रदेश'})`
-          : rawDon?.wardOrVillage && rawDon?.block && rawDon?.district
-          ? `${rawDon.wardOrVillage}, ब्लॉक: ${rawDon.block}, जिला: ${rawDon.district} (${rawDon.state || 'उत्तर प्रदेश'})`
-          : regItem.categoryOrPurpose?.includes('Ghazipur')
-          ? 'गाज़ीपुर, उत्तर प्रदेश, भारत'
-          : 'गाज़ीपुर, उत्तर प्रदेश, भारत (पंजीकृत कार्यक्षेत्र)';
+      // Fallback reconstruct from public archive summary if needed
+      if (!regItem && pubArchived) {
+        regItem = {
+          id: pubArchived.certificateId || query,
+          type: pubArchived.type || 'volunteer_cert',
+          titleHindi: pubArchived.titleHindi || 'आधिकारिक डिजिटल प्रमाण पत्र',
+          titleEnglish: pubArchived.titleEnglish || 'Official Digital Certificate',
+          recipientName: pubArchived.recipientName || 'सम्मानित धारक',
+          fatherOrHusbandName: pubArchived.fatherOrHusbandName,
+          phone: pubArchived.phone || '',
+          issueDate: pubArchived.issueDate || '2026-01-15',
+          categoryOrPurpose: pubArchived.categoryOrPurpose || 'समाज सेवा',
+          photoUrl: pubArchived.photoUrl,
+          details: pubArchived.details,
+          amount: pubArchived.amount,
+          status: pubArchived.verificationStatus === 'REVOKED' ? 'revoked' : 'verified',
+          approvalStatus: pubArchived.verificationStatus === 'REVOKED' ? 'cancelled' : 'approved'
+        };
+      }
 
-      setRecord({
-        id: regItem.id,
-        certNumber: regItem.id,
-        name: regItem.recipientName,
-        fatherName: regItem.fatherOrHusbandName || 'श्री समाज सेवी / शुभचिंतक',
-        categoryTitle: regItem.titleHindi,
-        categoryEnglish: regItem.titleEnglish,
-        type: regItem.type,
-        role: rawVol?.role || (regItem.type === 'donation_80g' ? 'सम्मानित दानदाता / भामाशाह' : 'सक्रिय सेवा सदस्य'),
-        phone: regItem.phone ? `+91 ${regItem.phone}` : '+91 80523 61666',
-        issueDate: regItem.issueDate || '15/01/2026',
-        address: fullAddress,
-        photoUrl: regItem.photoUrl,
-        details: regItem.details || regItem.categoryOrPurpose,
-        status: '100% OFFICIALLY VERIFIED & ACTIVE (डिजिटल रूप से प्रमाणित)',
-        // Category specific values
-        amount: regItem.amount || rawDon?.amount,
-        paymentMode: rawDon?.paymentMode || 'UPI / Online Banking',
-        transactionRef: rawDon?.transactionRef || `UPI-JJF-${regItem.id.replace(/[^0-9]/g, '').slice(-8) || '98472918'}`,
-        purpose: rawDon?.purposeHindi || rawDon?.purpose || regItem.categoryOrPurpose || 'समाज सेवा व जन कल्याण',
-        taxExemptEligible: true,
-        hours: rawVol?.hoursContributed || (regItem.type === 'volunteer_cert' ? 65 : undefined),
-        tasks: rawVol?.tasksCompleted || (regItem.type === 'volunteer_cert' ? 12 : undefined),
-        bloodGroup: rawVol?.bloodGroup || 'O+',
-        joinDate: rawVol?.joinDate || regItem.issueDate,
-        area: rawVol?.areaHindi || rawVol?.area || 'गाज़ीपुर सेवा क्षेत्र',
-        taskTitle: rawTask?.titleHindi || rawTask?.title,
-        taskLocation: rawTask?.location || 'गाज़ीपुर, उत्तर प्रदेश',
-        taskPoints: rawTask?.points || 100,
-        festivalName: rawGreet?.festivalNameHindi || (regItem.type === 'festival_greeting' ? regItem.categoryOrPurpose : undefined),
-        festivalMessage: rawGreet?.customMessage || rawGreet?.shloka
-      });
+      if (regItem) {
+        const rawVol = regItem.rawVolunteer;
+        const rawDon = regItem.rawDonation;
+        const rawTask = regItem.rawTask;
+        const rawGreet = regItem.rawGreeting;
+        const rawStaff = regItem.rawStaff;
+
+        const fullAddress =
+          rawStaff?.address ||
+          (rawVol?.wardOrVillage && rawVol?.block && rawVol?.district
+            ? `${rawVol.wardOrVillage}, ब्लॉक: ${rawVol.block}, जिला: ${rawVol.district} (${rawVol.state || 'उत्तर प्रदेश'})`
+            : rawDon?.wardOrVillage && rawDon?.block && rawDon?.district
+            ? `${rawDon.wardOrVillage}, ब्लॉक: ${rawDon.block}, जिला: ${rawDon.district} (${rawDon.state || 'उत्तर प्रदेश'})`
+            : regItem.address ||
+              (regItem.categoryOrPurpose?.includes('Ghazipur')
+                ? 'गाज़ीपुर, उत्तर प्रदेश, भारत'
+                : 'गाज़ीपुर, उत्तर प्रदेश, भारत (पंजीकृत कार्यक्षेत्र)'));
+
+        setRecord({
+          id: regItem.id,
+          certNumber: regItem.id,
+          name: regItem.recipientName,
+          fatherName: regItem.fatherOrHusbandName || rawStaff?.fatherOrHusbandName || 'श्री समाज सेवी / शुभचिंतक',
+          categoryTitle: regItem.titleHindi,
+          categoryEnglish: regItem.titleEnglish,
+          type: regItem.type,
+          role:
+            rawStaff?.designation ||
+            rawVol?.role ||
+            (regItem.type === 'donation_80g' ? 'सम्मानित दानदाता / भामाशाह' : 'सक्रिय सेवा सदस्य'),
+          rawPhone: regItem.phone || rawStaff?.mobile || '',
+          phone: regItem.phone ? `+91 ${regItem.phone}` : '+91 80523 61666',
+          issueDate: regItem.issueDate || '15/01/2026',
+          address: fullAddress,
+          photoUrl: regItem.photoUrl || rawStaff?.photoUrl,
+          details: regItem.details || regItem.categoryOrPurpose,
+          verificationStatus:
+            regItem.approvalStatus === 'cancelled' || pubArchived?.verificationStatus === 'REVOKED'
+              ? 'REVOKED'
+              : 'VERIFIED_ACTIVE',
+          status:
+            regItem.approvalStatus === 'cancelled' || pubArchived?.verificationStatus === 'REVOKED'
+              ? 'REVOKED (यह प्रमाण पत्र निरस्त कर दिया गया है)'
+              : '100% OFFICIALLY VERIFIED & ACTIVE (डिजिटल रूप से प्रमाणित)',
+          amount: regItem.amount || rawDon?.amount,
+          paymentMode: rawDon?.paymentMode || 'UPI / Online Banking',
+          transactionRef: rawDon?.transactionRef || `UPI-JJF-${regItem.id.replace(/[^0-9]/g, '').slice(-8) || '98472918'}`,
+          purpose: rawDon?.purposeHindi || rawDon?.purpose || regItem.categoryOrPurpose || 'समाज सेवा व जन कल्याण',
+          taxExemptEligible: true,
+          hours: rawVol?.hoursContributed || (regItem.type === 'volunteer_cert' ? 65 : undefined),
+          tasks: rawVol?.tasksCompleted || (regItem.type === 'volunteer_cert' ? 12 : undefined),
+          bloodGroup: rawStaff?.bloodGroup || rawVol?.bloodGroup || 'O+',
+          joinDate: rawStaff?.dateOfJoining || rawVol?.joinDate || regItem.issueDate,
+          area: rawStaff?.dutyLocation || rawVol?.areaHindi || rawVol?.area || 'गाज़ीपुर सेवा क्षेत्र',
+          taskTitle: rawTask?.titleHindi || rawTask?.title,
+          taskLocation: rawTask?.location || 'गाज़ीपुर, उत्तर प्रदेश',
+          taskPoints: rawTask?.points || 100,
+          festivalName: rawGreet?.festivalNameHindi || (regItem.type === 'festival_greeting' ? regItem.categoryOrPurpose : undefined),
+          festivalMessage: rawGreet?.customMessage || rawGreet?.shloka
+        });
+        setIsVerifying(false);
+        return;
+      }
+
+      // 3. Check Staff Registry directly
+      const foundStaff = findStaffMember(query);
+      if (foundStaff) {
+        setRecord({
+          id: foundStaff.id,
+          certNumber: foundStaff.id,
+          name: foundStaff.fullName,
+          fatherName: foundStaff.fatherOrHusbandName || 'संस्था अभिभावक',
+          categoryTitle: 'आधिकारिक स्टाफ डिजिटल पहचान पत्र (Staff Identity Card)',
+          categoryEnglish: 'Official Staff Identity Card',
+          type: 'staff_id',
+          role: `${foundStaff.designation} (${foundStaff.department})`,
+          rawPhone: foundStaff.mobile || '',
+          phone: foundStaff.mobile ? `+91 ${foundStaff.mobile}` : '+91 80523 61666',
+          issueDate: foundStaff.dateOfJoining || '2026-01-15',
+          address: foundStaff.address || 'गाज़ीपुर, उत्तर प्रदेश',
+          photoUrl: foundStaff.photoUrl,
+          bloodGroup: foundStaff.bloodGroup || 'O+',
+          verificationStatus: foundStaff.status === 'cancelled' || foundStaff.status === 'rejected' ? 'REVOKED' : 'VERIFIED_ACTIVE',
+          status:
+            foundStaff.status === 'cancelled' || foundStaff.status === 'rejected'
+              ? 'REVOKED (निरस्त / अस्वीकृत)'
+              : '100% OFFICIALLY VERIFIED & ACTIVE (डिजिटल रूप से प्रमाणित)'
+        });
+        setIsVerifying(false);
+        return;
+      }
+
+      // 4. Check NGO Membership Registry
+      const foundMember = getMemberById(query);
+      if (foundMember) {
+        setRecord({
+          id: foundMember.id,
+          certNumber: foundMember.certificateNumber || foundMember.id,
+          name: foundMember.fullName,
+          fatherName: foundMember.fatherOrHusbandName,
+          categoryTitle: `आधिकारिक संस्था सदस्यता (${foundMember.planNameHindi})`,
+          categoryEnglish: foundMember.planNameEnglish,
+          type: 'membership_cert',
+          role: foundMember.planNameHindi,
+          rawPhone: foundMember.phone || '',
+          phone: foundMember.phone ? `+91 ${foundMember.phone}` : '+91 80523 61666',
+          issueDate: foundMember.validFrom || '2026-01-15',
+          address: `${foundMember.address}, ${foundMember.district}, ${foundMember.state}`,
+          photoUrl: foundMember.photoUrl,
+          amount: foundMember.paymentAmount,
+          purpose: foundMember.planNameHindi,
+          status: '100% OFFICIALLY VERIFIED & ACTIVE (डिजिटल रूप से प्रमाणित)'
+        });
+        setIsVerifying(false);
+        return;
+      }
+
+      // 5. Fallback: Check festival greetings (saved + seed)
+      let savedFestivals: any[] = [...INITIAL_FESTIVAL_GREETINGS];
+      try {
+        const saved = localStorage.getItem('jjf_festival_greetings_v1');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) savedFestivals = [...parsed, ...INITIAL_FESTIVAL_GREETINGS];
+        }
+      } catch {}
+
+      const foundFest = savedFestivals.find((g) => g.id && g.id.toUpperCase() === query);
+      if (foundFest) {
+        setRecord({
+          id: foundFest.id,
+          certNumber: foundFest.id,
+          name: foundFest.recipientName,
+          fatherName: foundFest.recipientTitle,
+          categoryTitle: `पावन पर्व शुभकामना प्रमाण पत्र (${foundFest.festivalNameHindi || ''})`,
+          categoryEnglish: 'Festival Greeting Certificate',
+          type: 'festival_greeting',
+          role: foundFest.recipientTitle,
+          rawPhone: foundFest.phone || '',
+          phone: foundFest.phone ? `+91 ${foundFest.phone}` : '+91 80523 61666',
+          issueDate: foundFest.date,
+          address: `${foundFest.city || 'गाज़ीपुर'}, उत्तर प्रदेश`,
+          festivalName: foundFest.festivalNameHindi,
+          festivalMessage: foundFest.customMessage,
+          photoUrl: foundFest.photoUrl,
+          status: '100% OFFICIALLY VERIFIED & ACTIVE (डिजिटल रूप से प्रमाणित)'
+        });
+        setIsVerifying(false);
+        return;
+      }
+
+      // 6. Seed Donors / Volunteers / Tasks fallback
+      const seedVol = INITIAL_VOLUNTEERS.find((v) => v.id.toUpperCase() === query);
+      if (seedVol) {
+        setRecord({
+          id: seedVol.id,
+          certNumber: seedVol.id,
+          name: seedVol.name,
+          fatherName: seedVol.fatherName,
+          categoryTitle: 'स्वयंसेवक डिजिटल पहचान पत्र / प्रमाण पत्र',
+          categoryEnglish: 'Official Volunteer Credential',
+          type: 'volunteer_cert',
+          role: seedVol.role,
+          rawPhone: seedVol.phone || '',
+          phone: seedVol.phone ? `+91 ${seedVol.phone}` : '+91 80523 61666',
+          issueDate: seedVol.joinDate || '2026-01-15',
+          address: 'गाज़ीपुर, उत्तर प्रदेश',
+          photoUrl: seedVol.photoUrl,
+          hours: seedVol.hoursContributed,
+          tasks: seedVol.tasksCompleted,
+          bloodGroup: seedVol.bloodGroup,
+          area: seedVol.areaHindi || seedVol.area,
+          status: '100% OFFICIALLY VERIFIED & ACTIVE (डिजिटल रूप से प्रमाणित)'
+        });
+        setIsVerifying(false);
+        return;
+      }
+
+      const seedDon = DONORS_DATA.find((d) => (d.receiptNo && d.receiptNo.toUpperCase() === query) || d.id.toUpperCase() === query);
+      if (seedDon) {
+        const donCertId = seedDon.receiptNo || seedDon.id;
+        setRecord({
+          id: donCertId,
+          certNumber: donCertId,
+          name: seedDon.donorName,
+          fatherName: seedDon.fatherName || 'सम्मानित अभिभावक',
+          categoryTitle: 'आधिकारिक दान रसीद एवं प्रशस्ति पत्र',
+          categoryEnglish: 'Official Donation Receipt',
+          type: 'donation_80g',
+          role: 'सम्मानित दानदाता / भामाशाह',
+          rawPhone: seedDon.phone || '',
+          phone: seedDon.phone ? `+91 ${seedDon.phone}` : '+91 80523 61666',
+          issueDate: seedDon.date,
+          address: seedDon.address || 'गाज़ीपुर, उत्तर प्रदेश',
+          amount: seedDon.amount,
+          purpose: seedDon.purposeHindi || seedDon.purpose,
+          paymentMode: seedDon.paymentMode || 'UPI',
+          status: '100% OFFICIALLY VERIFIED & ACTIVE (डिजिटल रूप से प्रमाणित)'
+        });
+        setIsVerifying(false);
+        return;
+      }
+
+      const seedTask = INITIAL_TASKS.find((t) => t.id.toUpperCase() === query);
+      if (seedTask) {
+        setRecord({
+          id: seedTask.id,
+          certNumber: seedTask.id,
+          name: 'सक्रिय स्वयंसेवक',
+          fatherName: 'संस्था अभिभावक',
+          categoryTitle: 'कार्य प्रशंसा एवं सेवा सम्मान पत्र',
+          categoryEnglish: 'Task Appreciation Certificate',
+          type: 'task_appreciation',
+          role: 'सक्रिय सेवा सदस्य',
+          phone: '+91 80523 61666',
+          issueDate: seedTask.date,
+          address: seedTask.location || 'गाज़ीपुर, उत्तर प्रदेश',
+          taskTitle: seedTask.titleHindi || seedTask.title,
+          taskLocation: seedTask.location,
+          taskPoints: seedTask.points,
+          status: '100% OFFICIALLY VERIFIED & ACTIVE (डिजिटल रूप से प्रमाणित)'
+        });
+        setIsVerifying(false);
+        return;
+      }
+
+      setRecord(null);
+    } catch (err) {
+      console.warn('Verification workflow error:', err);
+    } finally {
       setIsVerifying(false);
+    }
+  };
+
+  const handleTriggerDocumentDownload = () => {
+    const certId = record?.certNumber || searchedId;
+    if (!certId) return;
+    if (onDownloadCertificate) {
+      onDownloadCertificate({
+        certId,
+        type: record?.type,
+        phone: record?.rawPhone
+      });
       return;
     }
-
-    // 3. Fallback: Check festival greetings saved in local storage
-    let savedFestivals: any[] = [];
-    try {
-      const saved = localStorage.getItem('jjf_festival_greetings_v1');
-      if (saved) savedFestivals = JSON.parse(saved);
-    } catch {}
-
-    const foundFest = Array.isArray(savedFestivals)
-      ? savedFestivals.find((g) => g.id && g.id.toUpperCase() === query)
-      : null;
-
-    if (foundFest) {
-      setRecord({
-        id: foundFest.id,
-        certNumber: foundFest.id,
-        name: foundFest.recipientName,
-        fatherName: foundFest.recipientTitle,
-        categoryTitle: `पावन पर्व शुभकामना प्रमाण पत्र (${foundFest.festivalNameHindi || ''})`,
-        categoryEnglish: 'Festival Greeting Certificate',
-        type: 'festival_greeting',
-        role: foundFest.recipientTitle,
-        phone: foundFest.phone ? `+91 ${foundFest.phone}` : '+91 80523 61666',
-        issueDate: foundFest.date,
-        address: `${foundFest.city || 'गाज़ीपुर'}, उत्तर प्रदेश`,
-        festivalName: foundFest.festivalNameHindi,
-        festivalMessage: foundFest.customMessage,
-        photoUrl: foundFest.photoUrl,
-        status: '100% OFFICIALLY VERIFIED & ACTIVE (डिजिटल रूप से प्रमाणित)'
-      });
-    } else {
-      setRecord(null);
-    }
-
-    setIsVerifying(false);
+    const isStaff = record?.type === 'staff_id' || certId.toUpperCase().includes('STF');
+    const url = isStaff
+      ? getStaffDirectDownloadUrl(certId.replace(/-APPT$/i, ''), record?.rawPhone)
+      : getCertificateDirectDownloadUrl(certId, record?.rawPhone);
+    window.location.href = url;
   };
 
   const handleCopyLink = () => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://jeevanjyotifoundation.org';
-    const verifyUrl = `${origin}/?verify=${encodeURIComponent(searchedId)}`;
+    const certId = record?.certNumber || searchedId;
+    const verifyUrl = getCertificateVerifyUrl(certId);
     if (navigator.clipboard) {
       navigator.clipboard.writeText(verifyUrl);
       setCopied(true);
@@ -246,9 +448,13 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({
   };
 
   const handleShareWhatsApp = () => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://jeevanjyotifoundation.org';
-    const verifyUrl = `${origin}/?verify=${encodeURIComponent(searchedId)}`;
-    const text = `*जीवन ज्योति फाउंडेशन गाज़ीपुर*\nआधिकारिक डिजिटल सत्यापन प्रमाण पत्र\nधारक: ${record?.name || ''}\nप्रमाण पत्र संख्या: ${searchedId}\nजारी दिनांक: ${record?.issueDate || ''}\nसत्यापन लिंक:\n${verifyUrl}`;
+    const certId = record?.certNumber || searchedId;
+    const verifyUrl = getCertificateVerifyUrl(certId);
+    const isStaff = record?.type === 'staff_id' || certId.toUpperCase().includes('STF');
+    const downloadUrl = isStaff
+      ? getStaffDirectDownloadUrl(certId.replace(/-APPT$/i, ''), record?.rawPhone)
+      : getCertificateDirectDownloadUrl(certId, record?.rawPhone);
+    const text = `*जीवन ज्योति फाउंडेशन गाज़ीपुर*\nआधिकारिक डिजिटल सत्यापन प्रमाण पत्र\nधारक: ${record?.name || ''}\nप्रमाण पत्र संख्या: ${certId}\nजारी दिनांक: ${record?.issueDate || ''}\n\n📥 डाउनलोड लिंक:\n${downloadUrl}\n\n🔍 सत्यापन लिंक:\n${verifyUrl}`;
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
   };
 
@@ -276,6 +482,18 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({
           )}
 
           <div className="flex items-center gap-2 flex-wrap">
+            {record && record.verificationStatus !== 'REVOKED' && (
+              <button
+                type="button"
+                onClick={handleTriggerDocumentDownload}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-black text-xs sm:text-sm shadow-md cursor-pointer transition-all"
+                title="मूल प्रमाण पत्र / आई-कार्ड डाउनलोड केंद्र खोलें"
+              >
+                <Download className="w-4 h-4" />
+                <span>मूल प्रमाण पत्र / आई-कार्ड डाउनलोड करें</span>
+              </button>
+            )}
+
             <button
               onClick={handleCopyLink}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 font-semibold text-xs shadow-xs cursor-pointer transition-all"

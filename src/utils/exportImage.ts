@@ -482,6 +482,47 @@ export async function exportElementAsJpg(
 }
 
 /**
+ * Maps every clickable <a href="http..."> element inside a DOM container to native PDF URI link boxes.
+ */
+function mapDomAnchorsToPdf(
+  pdf: jsPDF,
+  element: HTMLElement,
+  offsetX: number,
+  offsetY: number,
+  renderWidth: number,
+  renderHeight: number
+): number {
+  let count = 0;
+  try {
+    const anchors = Array.from(element.querySelectorAll<HTMLAnchorElement>('a[href^="http"]'));
+    const containerRect = element.getBoundingClientRect();
+    if (containerRect.width > 0 && containerRect.height > 0) {
+      anchors.forEach((anchor) => {
+        const href = anchor.getAttribute('href');
+        if (!href) return;
+        const aRect = anchor.getBoundingClientRect();
+        if (aRect.width <= 0 || aRect.height <= 0) return;
+        const relX = (aRect.left - containerRect.left) / containerRect.width;
+        const relY = (aRect.top - containerRect.top) / containerRect.height;
+        const relW = aRect.width / containerRect.width;
+        const relH = aRect.height / containerRect.height;
+        // Add slight +1.5mm tap padding for reliable mobile taps
+        const pad = 1.5;
+        const lx = Math.max(offsetX, offsetX + relX * renderWidth - pad);
+        const ly = Math.max(offsetY, offsetY + relY * renderHeight - pad);
+        const lw = Math.min(renderWidth, relW * renderWidth + pad * 2);
+        const lh = Math.min(renderHeight, relH * renderHeight + pad * 2);
+        pdf.link(lx, ly, lw, lh, { url: href });
+        count++;
+      });
+    }
+  } catch (linkErr) {
+    console.warn('Could not attach PDF link annotations:', linkErr);
+  }
+  return count;
+}
+
+/**
  * Draws a crisp, universal Golden Vector Action Bar with standalone textWithLink + bounded pdf.link
  * Guaranteed clickable across Android Drive PDF Viewer, Chrome, Safari, iOS Files, WhatsApp & Adobe Acrobat.
  */
@@ -491,7 +532,8 @@ function appendClickableUrlBarToPdf(
   pageHeight: number,
   posterBottomY: number,
   posterWidth: number,
-  appUrl: string
+  appUrl: string,
+  caption = 'TAP OR CLICK LINK BELOW TO OPEN APP:'
 ): void {
   const pillW = Math.min(pageWidth - 14, Math.max(posterWidth, 148));
   const pillH = 13;
@@ -507,19 +549,26 @@ function appendClickableUrlBarToPdf(
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(7.5);
   pdf.setTextColor(120, 53, 15);
-  const caption = 'TAP OR CLICK LINK BELOW TO OPEN APP:';
   const captionW = pdf.getTextWidth(caption);
   pdf.text(caption, (pageWidth - captionW) / 2, pillY + 4.4);
 
   // Main standalone clickable hyperlink text
   pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(10.5);
+  pdf.setFontSize(9.5);
   pdf.setTextColor(15, 23, 42);
-  const urlW = pdf.getTextWidth(appUrl);
+  let displayUrl = appUrl;
+  const maxTextW = pillW - 10;
+  if (pdf.getTextWidth(displayUrl) > maxTextW) {
+    pdf.setFontSize(8);
+  }
+  if (pdf.getTextWidth(displayUrl) > maxTextW) {
+    pdf.setFontSize(7);
+  }
+  const urlW = pdf.getTextWidth(displayUrl);
   const urlX = (pageWidth - urlW) / 2;
   const urlY = pillY + 9.8;
 
-  pdf.textWithLink(appUrl, urlX, urlY, { url: appUrl });
+  pdf.textWithLink(displayUrl, urlX, urlY, { url: appUrl });
 
   // Crisp underline under the clickable URL
   pdf.setDrawColor(15, 23, 42);
@@ -574,14 +623,13 @@ export async function exportElementAsPdf(
 
     // Collect clickable external links from DOM before rendering
     const anchors = Array.from(element.querySelectorAll<HTMLAnchorElement>('a[href^="http"]'));
-    const hasAttachedPoster =
+    const hasExplicitAttachedPoster =
       Boolean(element.querySelector('#jjf-official-attached-poster')) ||
-      element.id === 'jjf-official-attached-poster' ||
-      anchors.some((a) => (a.getAttribute('href') || '').includes('vercel.app'));
+      element.id === 'jjf-official-attached-poster';
 
     // Detect if this element represents an A4 letterhead or official certificate document
     const isA4Doc =
-      !hasAttachedPoster && (
+      !hasExplicitAttachedPoster && (
         options?.isFullBleedA4 === true ||
         element.classList.contains('official-letterhead-a4') ||
         Boolean(element.querySelector('.official-letterhead-a4')) ||
@@ -596,17 +644,27 @@ export async function exportElementAsPdf(
       );
 
     // True A4 Portrait Document Check: A4 doc or portrait aspect ratio (~210/297 = 0.707)
-    const isA4PortraitDoc = !hasAttachedPoster && (
+    const isA4PortraitDoc = !hasExplicitAttachedPoster && (
       isA4Doc || (orientation === 'portrait' && Math.abs(elemAspect - (210 / 297)) < 0.15)
     );
 
     // True ID Card Document Check - ONLY if explicitly flagged or genuine small pocket badge
-    const isIdCardDoc = !isA4PortraitDoc && !hasAttachedPoster && (
+    const isIdCardDoc = !isA4PortraitDoc && !hasExplicitAttachedPoster && (
       options?.isIdCard === true ||
       element.classList.contains('printable-id-card') ||
       (element.id.toLowerCase().includes('id-card') && element.offsetWidth < 520) ||
       (element.offsetWidth > 0 && element.offsetWidth < 480 && element.offsetHeight < 720)
     );
+
+    // Social/festival poster check (must NOT falsely trigger on A4 certificates or ID cards whose QRs link to vercel.app)
+    const hasAttachedPoster =
+      !options?.isFullBleedA4 &&
+      !options?.isIdCard &&
+      !isA4Doc &&
+      !isA4PortraitDoc &&
+      !isIdCardDoc &&
+      (hasExplicitAttachedPoster ||
+        anchors.some((a) => (a.getAttribute('href') || '').includes('vercel.app')));
 
     let renderWidth = pageWidth;
     let renderHeight = pageHeight;
@@ -636,7 +694,7 @@ export async function exportElementAsPdf(
       renderWidth = Math.min(pageWidth - 12, 92);
       renderHeight = renderWidth / elemAspect;
       offsetX = (pageWidth - renderWidth) / 2;
-      offsetY = (pageHeight - renderHeight) / 2;
+      offsetY = Math.max(10, (pageHeight - renderHeight - 16) / 2);
     } else {
       const margin = 6;
       const usableWidth = pageWidth - (margin * 2);
@@ -655,36 +713,30 @@ export async function exportElementAsPdf(
     pdf.addImage(result.dataUrl, imgFormat, offsetX, offsetY, renderWidth, renderHeight, undefined, 'FAST');
 
     // Automatically map all clickable <a href="http..."> links inside the DOM element to native PDF URI annotations
-    try {
-      const containerRect = element.getBoundingClientRect();
-      if (containerRect.width > 0 && containerRect.height > 0) {
-        anchors.forEach((anchor) => {
-          const href = anchor.getAttribute('href');
-          if (!href) return;
-          const aRect = anchor.getBoundingClientRect();
-          if (aRect.width <= 0 || aRect.height <= 0) return;
-          const relX = (aRect.left - containerRect.left) / containerRect.width;
-          const relY = (aRect.top - containerRect.top) / containerRect.height;
-          const relW = aRect.width / containerRect.width;
-          const relH = aRect.height / containerRect.height;
-          // Add slight +1.5mm tap padding for reliable mobile taps
-          const pad = 1.5;
-          const lx = Math.max(offsetX, offsetX + relX * renderWidth - pad);
-          const ly = Math.max(offsetY, offsetY + relY * renderHeight - pad);
-          const lw = Math.min(renderWidth, relW * renderWidth + pad * 2);
-          const lh = Math.min(renderHeight, relH * renderHeight + pad * 2);
-          pdf.link(lx, ly, lw, lh, { url: href });
-        });
-      }
-    } catch (linkErr) {
-      console.warn('Could not attach PDF link annotations:', linkErr);
-    }
+    mapDomAnchorsToPdf(pdf, element, offsetX, offsetY, renderWidth, renderHeight);
 
-    // If this is a social/festival poster, append crisp vector clickable URL pill bar below poster
+    // Append crisp clickable vector URL bar below social posters OR below centered ID cards
     if (hasAttachedPoster) {
       const appAnchor = anchors.find((a) => (a.getAttribute('href') || '').includes('vercel.app'));
       const targetAppUrl = appAnchor?.getAttribute('href') || 'https://jeevan-jyoti-foundation-7eso.vercel.app';
       appendClickableUrlBarToPdf(pdf, pageWidth, pageHeight, offsetY + renderHeight, renderWidth, targetAppUrl);
+    } else if (isIdCardDoc && (pageHeight - (offsetY + renderHeight)) >= 16) {
+      const verifyAnchor = anchors.find((a) => {
+        const h = a.getAttribute('href') || '';
+        return h.includes('?verify=') || h.includes('?download') || h.includes('vercel.app');
+      });
+      const targetIdUrl = verifyAnchor?.getAttribute('href');
+      if (targetIdUrl) {
+        appendClickableUrlBarToPdf(
+          pdf,
+          pageWidth,
+          pageHeight,
+          offsetY + renderHeight,
+          Math.max(renderWidth, 148),
+          targetIdUrl,
+          'TAP OR CLICK LINK BELOW TO VERIFY ID CARD:'
+        );
+      }
     }
 
     pdf.save(finalFileName);
@@ -697,6 +749,8 @@ export async function exportElementAsPdf(
 
 /**
  * High-Resolution Multi-Page PDF Export (e.g. Page 1: Front Side, Page 2: Back Side)
+ * Maps all DOM anchor links to clickable PDF annotations on every page and appends
+ * a clickable verification bar below pocket ID cards when vertical space permits.
  */
 export async function exportElementsAsMultiPagePdf(
   elements: (HTMLElement | null)[],
@@ -746,24 +800,70 @@ export async function exportElementsAsMultiPagePdf(
       const pageHeight = pdf.internal.pageSize.getHeight();
       const elemAspect = elemWidth / elemHeight;
 
-      // Clean printing margin (6mm)
-      const margin = 6;
-      const usableWidth = pageWidth - (margin * 2);
-      const usableHeight = pageHeight - (margin * 2);
+      const isIdCardPage =
+        options?.isIdCard === true ||
+        element.classList.contains('printable-id-card') ||
+        element.id.toLowerCase().includes('id-card') ||
+        element.id.toLowerCase().includes('staff-card') ||
+        (element.offsetWidth > 0 && element.offsetWidth < 480 && element.offsetHeight < 720);
 
-      let renderWidth = usableWidth;
-      let renderHeight = usableWidth / elemAspect;
-      let offsetX = margin;
-      let offsetY = margin + ((usableHeight - renderHeight) / 2);
+      let renderWidth: number;
+      let renderHeight: number;
+      let offsetX: number;
+      let offsetY: number;
 
-      if (renderHeight > usableHeight) {
-        renderHeight = usableHeight;
-        renderWidth = usableHeight * elemAspect;
-        offsetX = margin + ((usableWidth - renderWidth) / 2);
-        offsetY = margin;
+      if (isIdCardPage) {
+        renderWidth = Math.min(pageWidth - 16, 100);
+        renderHeight = renderWidth / elemAspect;
+        const maxCardH = pageHeight - 28;
+        if (renderHeight > maxCardH) {
+          renderHeight = maxCardH;
+          renderWidth = renderHeight * elemAspect;
+        }
+        offsetX = (pageWidth - renderWidth) / 2;
+        offsetY = Math.max(10, (pageHeight - renderHeight - 16) / 2);
+      } else {
+        const margin = 6;
+        const usableWidth = pageWidth - (margin * 2);
+        const usableHeight = pageHeight - (margin * 2);
+        renderWidth = usableWidth;
+        renderHeight = usableWidth / elemAspect;
+        offsetX = margin;
+        offsetY = margin + ((usableHeight - renderHeight) / 2);
+
+        if (renderHeight > usableHeight) {
+          renderHeight = usableHeight;
+          renderWidth = usableHeight * elemAspect;
+          offsetX = margin + ((usableWidth - renderWidth) / 2);
+          offsetY = margin;
+        }
       }
 
       pdf.addImage(result.dataUrl, 'JPEG', offsetX, offsetY, renderWidth, renderHeight, undefined, 'FAST');
+
+      // Map clickable DOM links on this page
+      mapDomAnchorsToPdf(pdf, element, offsetX, offsetY, renderWidth, renderHeight);
+
+      // Add clickable verify bar below pocket ID card if page has room at bottom
+      if (isIdCardPage && (pageHeight - (offsetY + renderHeight)) >= 16) {
+        const anchors = Array.from(element.querySelectorAll<HTMLAnchorElement>('a[href^="http"]'));
+        const verifyAnchor = anchors.find((a) => {
+          const h = a.getAttribute('href') || '';
+          return h.includes('?verify=') || h.includes('?download') || h.includes('vercel.app');
+        });
+        const targetUrl = verifyAnchor?.getAttribute('href');
+        if (targetUrl) {
+          appendClickableUrlBarToPdf(
+            pdf,
+            pageWidth,
+            pageHeight,
+            offsetY + renderHeight,
+            Math.max(renderWidth, 148),
+            targetUrl,
+            'TAP OR CLICK LINK BELOW TO VERIFY ID CARD:'
+          );
+        }
+      }
     }
 
     if (pdf) {

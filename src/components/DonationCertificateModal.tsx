@@ -23,6 +23,7 @@ import { CertificateLanguageToggle } from './common/CertificateLanguageToggle';
 import { OfficialVerifiedBadge } from './common/OfficialVerifiedBadge';
 import { DonationLetterheadA4Document } from './common/DonationLetterheadA4Document';
 import { getOptimizedImageUrl } from '../utils/imageOptimizer';
+import { getCertificateVerifyUrl } from '../utils/appUrl';
 
 interface Props {
   donation: DonationRecord;
@@ -671,7 +672,7 @@ export const DonationCertificateModal: React.FC<Props> = ({ donation, onClose })
               recipientEmail: donation.email,
               amount: donation.amount,
               purpose: donation.purposeHindi || donation.purpose || 'General Welfare',
-              qrVerifyUrl: typeof window !== 'undefined' ? `${window.location.origin}/?verify=${encodeURIComponent(certNumber)}` : undefined
+              qrVerifyUrl: getCertificateVerifyUrl(certNumber)
             }}
           />
         )}

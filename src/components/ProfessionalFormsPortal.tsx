@@ -40,6 +40,7 @@ import { INITIAL_VOLUNTEERS, INITIAL_TASKS } from '../data/taskData';
 import { DONORS_DATA } from '../data/donorsData';
 import { INITIAL_FESTIVAL_GREETINGS, getActiveUpcomingFestivalsForYear, CURRENT_YEAR } from '../data/festivalsData';
 import { formatCertificateNumber } from '../utils/certificateUtils';
+import { getCertificateVerifyUrl } from '../utils/appUrl';
 import { RealPaymentGatewayModal, DonorPaymentData } from './donation/RealPaymentGatewayModal';
 import {
   notifyNewVolunteerRegistration,
@@ -564,7 +565,7 @@ export const ProfessionalFormsPortal: React.FC<Props> = ({
       type: foundType,
       date: foundDate,
       certId: query,
-      qrUrl: `https://jeevanjyotifoundation.org/verify?cert_id=${encodeURIComponent(query)}`,
+      qrUrl: getCertificateVerifyUrl(query),
       details: foundDetails
     });
   };

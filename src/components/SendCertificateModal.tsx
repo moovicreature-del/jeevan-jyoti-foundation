@@ -32,6 +32,13 @@ import { FOUNDATION_INFO } from '../data/foundationData';
 import { triggerDonationReceiptEmail } from '../services/emailService';
 import { DonationRecord } from '../types';
 import { downloadVerificationQrBadge } from '../utils/downloadVerificationQr';
+import {
+  OFFICIAL_PUBLIC_APP_URL,
+  getCertificateVerifyUrl,
+  getCertificateDirectDownloadUrl,
+  getStaffDirectDownloadUrl,
+  normalizeShareableUrl
+} from '../utils/appUrl';
 
 export interface CertificateShareData {
   certificateType:
@@ -107,10 +114,12 @@ export const SendCertificateModal: React.FC<Props> = ({
   if (!isOpen) return null;
 
   // Compute live verification & direct download URL
-  const baseUrl =
-    typeof window !== 'undefined' ? window.location.origin : 'https://jeevanjyotifoundation.org';
-  const verifyUrl =
-    data.qrVerifyUrl || `${baseUrl}/?verify=${encodeURIComponent(data.certificateNo)}`;
+  const verifyUrl = data.qrVerifyUrl
+    ? normalizeShareableUrl(data.qrVerifyUrl, data.certificateNo)
+    : getCertificateVerifyUrl(data.certificateNo);
+  const directDownloadUrl = data.certificateNo.toUpperCase().includes('STF')
+    ? getStaffDirectDownloadUrl(data.certificateNo.replace(/-APPT$/i, ''), data.recipientPhone || phone)
+    : getCertificateDirectDownloadUrl(data.certificateNo, data.recipientPhone || phone);
 
   // Construct Achievement Social Text for WhatsApp / Social posts
   const getSocialShareText = () => {
@@ -131,7 +140,7 @@ export const SendCertificateModal: React.FC<Props> = ({
 
     return `🪔 *जीवन ज्योति फाउंडेशन, ग़ाज़ीपुर (उ.प्र.)* 🪔\n(Govt. Reg. No: ${FOUNDATION_INFO.regNo} | NITI Aayog: ${FOUNDATION_INFO.nitiAayogUid})\n━━━━━━━━━━━━━━━━━━━━━\n📜 *${data.titleHindi}*\n_${data.titleEnglish}_\n\n👤 *धारक:* ${data.recipientName}\n🔢 *प्रमाण पत्र सं.:* ${data.certificateNo}\n📅 *दिनांक:* ${
       data.issueDate || new Date().toLocaleDateString('en-GB')
-    }\n\n✨ *${achievementDetail}*\n\n✅ *आधिकारिक सत्यापन व डिजिटल PDF देखें:*\n🔗 ${verifyUrl}\n\n🏛️ *पंजीकरण संख्या:* ${
+    }\n\n✨ *${achievementDetail}*\n\n📥 *डायरेक्ट डाउनलोड लिंक:*\n🔗 ${directDownloadUrl}\n\n✅ *आधिकारिक सत्यापन व डिजिटल PDF देखें:*\n🔗 ${verifyUrl}\n\n🏛️ *पंजीकरण संख्या:* ${
       FOUNDATION_INFO.regNo
     }\n📞 *हेल्पलाइन:* ${FOUNDATION_INFO.phone}\n#JeevanJyotiFoundation #Ghazipur #NGO #SocialService #Seva`;
   };
@@ -146,9 +155,9 @@ export const SendCertificateModal: React.FC<Props> = ({
       data.amount ? `💰 *दान राशि:* ₹ ${data.amount.toLocaleString('en-IN')}\n` : ''
     }${
       data.purpose ? `🎯 *उद्देश्य / सेवा क्षेत्र:* ${data.purpose}\n` : ''
-    }\n✅ *ऑनलाइन 100% सत्यापन एवं डिजिटल PDF डाउनलोड लिंक:*\n🔗 ${verifyUrl}\n\n🏛️ *पंजीकरण:* ${
+    }\n📥 *डायरेक्ट डाउनलोड लिंक:*\n🔗 ${directDownloadUrl}\n\n✅ *ऑनलाइन 100% सत्यापन लिंक:*\n🔗 ${verifyUrl}\n\n🏛️ *पंजीकरण:* ${
       FOUNDATION_INFO.regNo
-    }\n📞 *हेल्पलाइन व संपर्क:* ${FOUNDATION_INFO.phone}\n🌐 *आधिकारिक पोर्टल:* https://jeevanjyotifoundation.org\n━━━━━━━━━━━━━━━━━━━━━\n*जीवन ज्योति फाउंडेशन, ग़ाज़ीपुर द्वारा सस्नेह प्रेषित।*`;
+    }\n📞 *हेल्पलाइन व संपर्क:* ${FOUNDATION_INFO.phone}\n🌐 *आधिकारिक पोर्टल:* ${OFFICIAL_PUBLIC_APP_URL}\n━━━━━━━━━━━━━━━━━━━━━\n*जीवन ज्योति फाउंडेशन, ग़ाज़ीपुर द्वारा सस्नेह प्रेषित।*`;
   };
 
   // Construct Email Subject & Body
@@ -176,7 +185,10 @@ ${data.amount ? `• दान राशि: ₹ ${data.amount.toLocaleString('e
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 डिजिटल सत्यापन व PDF डाउनलोड लिंक:
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-आप नीचे दिए गए आधिकारिक लिंक पर क्लिक करके अपने प्रमाण पत्र का लाइव सत्यापन कर सकते हैं और उच्च-रिज़ॉल्यूशन A4 PDF डाउनलोड/प्रिंट कर सकते हैं:
+डायरेक्ट डाउनलोड लिंक:
+${directDownloadUrl}
+
+ऑनलाइन लाइव सत्यापन लिंक:
 ${verifyUrl}
 
 यदि आपको किसी भी प्रकार की सहायता चाहिए, तो आप हमारी आधिकारिक हेल्पलाइन ${
@@ -188,7 +200,7 @@ ${verifyUrl}
 जीवन ज्योति फाउंडेशन
 मीरानपुर, ग़ाज़ीपुर (उ.प्र.) - 233001
 फोन: ${FOUNDATION_INFO.phone}
-वेबसाइट: https://jeevanjyotifoundation.org`;
+वेबसाइट: ${OFFICIAL_PUBLIC_APP_URL}`;
 
   // Action: Send on WhatsApp (Specific Number)
   const handleSendWhatsApp = () => {
@@ -222,6 +234,14 @@ ${verifyUrl}
     setCopiedText(true);
     toast.success('संदेश क्लिपबोर्ड पर कॉपी हो गया!');
     setTimeout(() => setCopiedText(false), 2500);
+  };
+
+  // Action: Copy Live Download Link
+  const handleCopyDownloadLink = () => {
+    navigator.clipboard.writeText(directDownloadUrl);
+    setCopiedLink(true);
+    toast.success('डायरेक्ट डाउनलोड लिंक कॉपी हो गया!');
+    setTimeout(() => setCopiedLink(false), 2500);
   };
 
   // Action: Copy Live Link
@@ -404,6 +424,14 @@ ${verifyUrl}
             >
               <MessageSquare className="w-3.5 h-3.5 text-emerald-700" />
               <span className="hidden sm:inline text-[11px]">WhatsApp</span>
+            </button>
+            <button
+              onClick={handleCopyDownloadLink}
+              className="p-1.5 rounded-lg bg-blue-100 text-blue-900 hover:bg-blue-200 transition text-xs font-bold flex items-center gap-1 cursor-pointer"
+              title="डायरेक्ट डाउनलोड लिंक कॉपी करें (Copy Direct Download URL)"
+            >
+              <Download className="w-3.5 h-3.5 text-blue-700" />
+              <span className="hidden sm:inline text-[11px]">डाउनलोड लिंक</span>
             </button>
             <button
               onClick={handleCopyLink}

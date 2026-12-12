@@ -13,6 +13,7 @@ import { getCertificateById } from '../services/certificateRegistryService';
 import { fetchPublicArchivedCertificate } from '../services/publicVerifiedArchiveService';
 import { CertificateVerificationQR } from './CertificateVerificationQR';
 import { downloadVerificationQrBadge } from '../utils/downloadVerificationQr';
+import { getCertificateVerifyUrl } from '../utils/appUrl';
 
 interface VerificationResult {
   type: string;
@@ -339,7 +340,7 @@ export const CertificateVerificationPortal: React.FC = () => {
               certificateNo: searchResult.certNo,
               issueDate: searchResult.issueDate,
               purpose: searchResult.details,
-              qrVerifyUrl: typeof window !== 'undefined' ? `${window.location.origin}/?verify=${encodeURIComponent(searchResult.certNo)}` : undefined
+              qrVerifyUrl: getCertificateVerifyUrl(searchResult.certNo)
             }}
           />
         )}

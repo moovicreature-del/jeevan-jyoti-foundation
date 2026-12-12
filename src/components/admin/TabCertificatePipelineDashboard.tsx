@@ -40,6 +40,7 @@ import {
   RotateCcw,
   FileText
 } from 'lucide-react';
+import { getCertificateVerifyUrl } from '../../utils/appUrl';
 import {
   ResponsiveContainer,
   BarChart,
@@ -410,7 +411,7 @@ export const TabCertificatePipelineDashboard: React.FC<TabCertificatePipelineDas
       `"${c.categoryOrPurpose || ''}"`,
       c.amount || 0,
       `"${c.status}"`,
-      `"https://jeevanjyotifoundation.org/?verify=${encodeURIComponent(c.id)}"`
+      `"${getCertificateVerifyUrl(c.id)}"`
     ]);
 
     const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');

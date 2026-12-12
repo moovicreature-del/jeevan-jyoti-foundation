@@ -26,6 +26,7 @@ import {
   normalizePhoneNumber,
   getAllRegisteredCertificates
 } from './certificateRegistryService';
+import { getCertificateVerifyUrl } from '../utils/appUrl';
 
 export const PUBLIC_ARCHIVE_COLLECTION = 'public_verified_archive';
 const LOCAL_PUBLIC_ARCHIVE_KEY = 'jjf_public_verified_archive_cache_v1';
@@ -123,10 +124,6 @@ export function formatToPublicArchivedCertificate(
   const pubStatus = mapToPublicStatus(item.status, item.type);
   const hash = generateVerificationHash(normId, item.recipientName || item.name || '', certDate);
 
-  const origin = typeof window !== 'undefined' && window.location.origin
-    ? window.location.origin
-    : 'https://jeevanjyotifoundation.org';
-
   return {
     id: normId,
     certificateId: normId,
@@ -143,7 +140,7 @@ export function formatToPublicArchivedCertificate(
     amount: item.amount,
     details: item.details,
     photoUrl: item.photoUrl,
-    qrVerificationUrl: `${origin}/?verify=${encodeURIComponent(normId)}`,
+    qrVerificationUrl: getCertificateVerifyUrl(normId),
     verificationHash: hash,
     verificationCount: item.verificationCount || 1,
     lastVerifiedAt: now,

@@ -32,6 +32,11 @@ import { QRCodeSVG } from 'qrcode.react';
 import { exportElementAsPdf, exportElementAsPng, exportElementAsJpg, directPrintElement } from '../../utils/exportImage';
 import { OfficialLetterheadA4 } from './OfficialLetterheadA4';
 import { getOptimizedImageUrl } from '../../utils/imageOptimizer';
+import {
+  getCertificateVerifyUrl,
+  getCertificateDirectDownloadUrl,
+  getStaffDirectDownloadUrl
+} from '../../utils/appUrl';
 import toast from 'react-hot-toast';
 
 export interface VolunteerAppointmentData {
@@ -127,9 +132,7 @@ export const AppointmentLetterDocument: React.FC<AppointmentLetterDocumentProps>
     : `संस्था में आधिकारिक स्टाफ नियुक्ति आदेश (Staff Appointment Letter) — ${staffData?.designation || 'स्टाफ सदस्य'}`;
 
   // Verification URL
-  const verifyUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/?verify=${encodeURIComponent(candidateId)}`
-    : `https://jeevanjyotifoundation.org/?verify=${encodeURIComponent(candidateId)}`;
+  const verifyUrl = getCertificateVerifyUrl(candidateId);
 
   return (
     <OfficialLetterheadA4
@@ -221,14 +224,19 @@ export const AppointmentLetterDocument: React.FC<AppointmentLetterDocumentProps>
           </div>
 
           {/* QR Code */}
-          <div className="flex flex-col items-center">
-            <div className="p-1 bg-white border border-slate-300 rounded-lg shadow-2xs">
+          <a
+            href={verifyUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex flex-col items-center group"
+          >
+            <div className="p-1 bg-white border border-slate-300 rounded-lg shadow-2xs group-hover:border-amber-500 transition-colors">
               <QRCodeSVG value={verifyUrl} size={62} level="M" />
             </div>
             <span className="text-[7.5px] font-black text-emerald-800 uppercase mt-0.5 tracking-tight">
               Scan to Verify ✓
             </span>
-          </div>
+          </a>
         </div>
       </div>
 
@@ -430,9 +438,11 @@ export const AppointmentLetterModal: React.FC<AppointmentLetterModalProps> = ({
   const recipientName = isVolunteer ? volunteerData?.name || 'स्वयंसेवक' : staffData?.fullName || 'स्टाफ';
   const candidateId = isVolunteer ? volunteerData?.id || 'JJF-VOL' : staffData?.id || 'JJF-STF';
 
-  const verifyUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/?verify=${encodeURIComponent(candidateId)}`
-    : `https://jeevanjyotifoundation.org/?verify=${encodeURIComponent(candidateId)}`;
+  const verifyUrl = getCertificateVerifyUrl(candidateId);
+  const candidatePhone = isVolunteer ? volunteerData?.phone : staffData?.mobile;
+  const directDownloadUrl = isVolunteer
+    ? getCertificateDirectDownloadUrl(candidateId, candidatePhone)
+    : getStaffDirectDownloadUrl(candidateId, candidatePhone);
 
   // Download High-Definition A4 PDF
   const handleDownloadPdf = async () => {
@@ -504,6 +514,7 @@ export const AppointmentLetterModal: React.FC<AppointmentLetterModalProps> = ({
       `👤 नाम: ${recipientName}\n` +
       `🆔 पहचान संख्या: ${candidateId}\n` +
       `💼 पद: ${isVolunteer ? (volunteerData?.role || 'स्वयंसेवक') : (staffData?.designation || 'स्टाफ')}\n\n` +
+      `📥 डायरेक्ट डाउनलोड लिंक:\n${directDownloadUrl}\n\n` +
       `🔍 ऑनलाइन सत्यापन लिंक:\n${verifyUrl}\n\n` +
       `_नीति आयोग दर्पण एवं समाज कल्याण पंजीकृत संस्था (Reg. GAZ/03373)_`
     );
@@ -512,9 +523,9 @@ export const AppointmentLetterModal: React.FC<AppointmentLetterModalProps> = ({
 
   // Copy Link
   const handleCopyLink = () => {
-    navigator.clipboard.writeText(verifyUrl);
+    navigator.clipboard.writeText(directDownloadUrl);
     setCopiedLink(true);
-    toast.success('सत्यापन लिंक कॉपी किया गया!');
+    toast.success('डाउनलोड व सत्यापन लिंक कॉपी किया गया!');
     setTimeout(() => setCopiedLink(false), 2000);
   };
 

@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import { DonationRecord } from '../types';
 import { FOUNDATION_INFO } from '../data/foundationData';
 import { amountToWordsIndian } from '../utils/numberToWords';
+import { getCertificateVerifyUrl } from '../utils/appUrl';
 
 export interface SendReceiptEmailParams {
   donation: DonationRecord;
@@ -216,8 +217,10 @@ export function generateDonationReceiptPdfBase64(donation: DonationRecord): stri
   doc.setFontSize(6.8);
   doc.text('Scan via camera to verify authentic', 22, 249);
   doc.text('receipt on NGO central server:', 22, 253);
+  const receiptVerifyUrl = getCertificateVerifyUrl(receiptNo);
   doc.setTextColor(0, 36, 184);
-  doc.text(`https://jeevanjyotifoundation.org/?verify=${encodeURIComponent(receiptNo)}`, 22, 258, { maxWidth: 85 });
+  doc.text(receiptVerifyUrl, 22, 258, { maxWidth: 85 });
+  doc.link(21, 254, 86, 12, { url: receiptVerifyUrl });
 
   // Center: NGO Round Seal text placeholder
   doc.setDrawColor(0, 36, 184);
@@ -270,9 +273,7 @@ export async function triggerDonationReceiptEmail(
     // Generate the PDF base64 if not provided
     const pdfBase64 = params.pdfBase64 || generateDonationReceiptPdfBase64(donation);
 
-    const verificationUrl = typeof window !== 'undefined'
-      ? `${window.location.origin}/?verify=${encodeURIComponent(donation.receiptNo || donation.id)}`
-      : `https://jeevanjyotifoundation.org/?verify=${encodeURIComponent(donation.receiptNo || donation.id)}`;
+    const verificationUrl = getCertificateVerifyUrl(donation.receiptNo || donation.id);
 
     // Call server API endpoint
     const response = await fetch('/api/send-donation-receipt-email', {

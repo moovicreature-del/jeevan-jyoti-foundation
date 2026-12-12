@@ -11,6 +11,7 @@ import { CertificateVerificationQR } from '../CertificateVerificationQR';
 import { ShaileshPradhanSignature, NgoRoundSeal } from '../DigitalSignature';
 import { BrandLogo } from '../common/BrandLogo';
 import { getOptimizedImageUrl } from '../../utils/imageOptimizer';
+import { getPublicAppBaseUrl, getCertificateVerifyUrl } from '../../utils/appUrl';
 import { Droplet, Phone, Calendar, MapPin, ShieldCheck, Award, CheckCircle2 } from 'lucide-react';
 
 interface StaffIdCardProps {
@@ -257,9 +258,15 @@ export const StaffIdCard: React.FC<StaffIdCardProps> = ({
               <div className="text-gray-700 truncate" title="jeevanjyotifoundationgzp@gmail.com">
                 ✉️ jeevanjyotifoundationgzp@gmail.com
               </div>
-              <div className="text-gray-700 font-semibold truncate" title="https://jeevanjyotifoundation.org">
-                🌐 www.jeevanjyotifoundation.org
-              </div>
+              <a
+                href={getCertificateVerifyUrl(staff.id)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-700 hover:underline font-semibold truncate block"
+                title={getPublicAppBaseUrl()}
+              >
+                🌐 {getPublicAppBaseUrl().replace(/^https?:\/\//, '')}
+              </a>
             </div>
           </div>
 

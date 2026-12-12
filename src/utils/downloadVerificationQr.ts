@@ -1,5 +1,10 @@
 import toast from 'react-hot-toast';
 import { FOUNDATION_INFO } from '../data/foundationData';
+import {
+  OFFICIAL_PUBLIC_APP_URL,
+  getCertificateVerifyUrl,
+  normalizeShareableUrl
+} from './appUrl';
 
 export interface VerificationQrDownloadOptions {
   certificateId: string;
@@ -56,12 +61,9 @@ export async function downloadVerificationQrBadge(
   }
 
   const cleanId = certificateId.trim().toUpperCase();
-  const baseUrl =
-    typeof window !== 'undefined' && window.location.origin
-      ? window.location.origin
-      : 'https://jeevanjyotifoundation.org';
-  const targetUrl =
-    verificationUrl || `${baseUrl}/?verify=${encodeURIComponent(cleanId)}`;
+  const targetUrl = verificationUrl
+    ? normalizeShareableUrl(verificationUrl, cleanId)
+    : getCertificateVerifyUrl(cleanId);
 
   const toastId = toast.loading('सत्यापन QR कोड तैयार किया जा रहा है...');
 
@@ -307,7 +309,7 @@ export async function downloadVerificationQrBadge(
 
     ctx.fillStyle = '#475569';
     ctx.font = 'bold 10.5px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`हेल्पलाइन: ${FOUNDATION_INFO.phone}  •  वेबसाइट: jeevanjyotifoundation.org`, width / 2, currentY);
+    ctx.fillText(`हेल्पलाइन: ${FOUNDATION_INFO.phone}  •  वेबसाइट: ${OFFICIAL_PUBLIC_APP_URL.replace(/^https?:\/\//, '')}`, width / 2, currentY);
 
     currentY += 15;
 

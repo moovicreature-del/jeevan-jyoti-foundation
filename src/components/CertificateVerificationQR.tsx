@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { QRCodeSVG, QRCodeCanvas } from 'qrcode.react';
 import { Download } from 'lucide-react';
 import { downloadVerificationQrBadge } from '../utils/downloadVerificationQr';
+import { getCertificateVerifyUrl, normalizeShareableUrl } from '../utils/appUrl';
 
 interface CertificateVerificationQRProps {
   certificateId: string;
@@ -39,12 +40,9 @@ export const CertificateVerificationQR: React.FC<CertificateVerificationQRProps>
   recipientName
 }) => {
   const [downloading, setDownloading] = useState(false);
-  const defaultBaseUrl =
-    typeof window !== 'undefined' && window.location.origin
-      ? window.location.origin
-      : 'https://jeevanjyotifoundation.org';
-
-  const url = verificationUrl || `${defaultBaseUrl}/?verify=${encodeURIComponent(certificateId)}`;
+  const url = verificationUrl
+    ? normalizeShareableUrl(verificationUrl, certificateId)
+    : getCertificateVerifyUrl(certificateId);
 
   // Determine computed numeric QR size
   const computedSize =
@@ -95,9 +93,13 @@ export const CertificateVerificationQR: React.FC<CertificateVerificationQRProps>
         />
       </div>
 
-      {/* Outer QR Card with Crisp White Quiet Border */}
-      <div
-        className={`relative p-1 sm:p-1.5 bg-white border border-slate-200 rounded-lg sm:rounded-xl shadow-2xs inline-flex items-center justify-center ${
+      {/* Outer QR Card with Crisp White Quiet Border (Clickable Link & PDF Annotation) */}
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={`Verify Online: ${url}`}
+        className={`relative p-1 sm:p-1.5 bg-white border border-slate-200 rounded-lg sm:rounded-xl shadow-2xs inline-flex items-center justify-center hover:border-amber-400 transition-colors ${
           isAuto ? 'w-full max-w-[clamp(50px,7.5cqw,78px)]' : ''
         }`}
       >
@@ -114,7 +116,7 @@ export const CertificateVerificationQR: React.FC<CertificateVerificationQRProps>
             className={isAuto ? 'w-full h-auto max-w-full aspect-square' : ''}
           />
         </div>
-      </div>
+      </a>
 
       {subText && (
         <p className="mt-1 text-[9px] sm:text-[10px] font-bold text-slate-800 tracking-tight leading-tight max-w-[140px] truncate">

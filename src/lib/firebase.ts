@@ -99,12 +99,14 @@ export const db: Firestore = (() => {
       databaseId
     );
 
-    // If running in browser, verify if the Cloud Firestore backend is active
+    // If running in browser, verify if the Cloud Firestore backend is active against a publicly readable path
     if (typeof window !== 'undefined' && firebaseConfig.apiKey && firebaseConfig.projectId) {
-      const probeUrl = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents?key=${firebaseConfig.apiKey}`;
+      const dbSegment = firebaseConfig.firestoreDatabaseId || '(default)';
+      const probeUrl = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${encodeURIComponent(dbSegment)}/documents/public_verified_archive?pageSize=1&key=${firebaseConfig.apiKey}`;
+      isFirestoreOnlineState = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
       fetch(probeUrl, { method: 'GET' })
         .then(async (res) => {
-          if (res.status === 404 || !res.ok) {
+          if (res.status === 404) {
             // Database not provisioned on Google Cloud yet; operate cleanly in offline mode
             isFirestoreOnlineState = false;
             try {
@@ -114,16 +116,16 @@ export const db: Firestore = (() => {
             }
           } else {
             isFirestoreOnlineState = true;
+            try {
+              await enableNetwork(firestoreInstance);
+            } catch {
+              // Ignore
+            }
           }
         })
-        .catch(async () => {
-          // Network unreachable; ensure smooth offline mode without retrying indefinitely
-          isFirestoreOnlineState = false;
-          try {
-            await disableNetwork(firestoreInstance);
-          } catch {
-            // Ignore
-          }
+        .catch(() => {
+          // Transient probe fetch failure in sandbox/CSP should not permanently disable Firestore SDK
+          isFirestoreOnlineState = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
         });
     }
 

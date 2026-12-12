@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Share2, MessageCircle, Twitter, Facebook, Copy, Check, QrCode, Zap } from 'lucide-react';
 import { FOUNDATION_INFO } from '../data/foundationData';
+import { getPublicAppBaseUrl } from '../utils/appUrl';
 
 interface ShareProps {
   onOpenQr?: () => void;
@@ -10,7 +11,7 @@ interface ShareProps {
 
 export const FloatingShareToolbar: React.FC<ShareProps> = ({ onOpenQr, onOpenQuickDonate, onOpenAppShare }) => {
   const [copied, setCopied] = useState(false);
-  const shareUrl = typeof window !== 'undefined' ? window.location.href : 'https://jeevanjyotifoundation.org';
+  const shareUrl = getPublicAppBaseUrl();
   const shareText = `${FOUNDATION_INFO.nameHindi} (${FOUNDATION_INFO.nameEnglish}) - सेवा • शिक्षा • स्वास्थ्य अभियान ग़ाज़ीपुर। सहयोग करें व जुड़ें: ${shareUrl}`;
 
   const handleCopy = () => {

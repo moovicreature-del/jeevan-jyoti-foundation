@@ -41,6 +41,7 @@ import { OfficialVerifiedBadge } from '../common/OfficialVerifiedBadge';
 import { OtpVerificationModal } from '../OtpVerificationModal';
 import { getCertificateById } from '../../services/certificateRegistryService';
 import { DonationLetterheadA4Document } from '../common/DonationLetterheadA4Document';
+import { getCertificateVerifyUrl } from '../../utils/appUrl';
 
 interface Props {
   donation: DonationRecord;
@@ -90,9 +91,7 @@ export const Donation80GReceiptView: React.FC<Props> = ({
   const amountInWords = donation.amountInWords || amountToWordsIndian(donation.amount);
 
   // Direct Verification URL
-  const verifyUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/?verify=${encodeURIComponent(receiptNumber)}`
-    : `https://jeevanjyotifoundation.org/?verify=${encodeURIComponent(receiptNumber)}`;
+  const verifyUrl = getCertificateVerifyUrl(receiptNumber);
 
   // Handle Instant A4 PDF Download
   const executeDownloadPdf = async () => {

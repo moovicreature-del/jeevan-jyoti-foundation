@@ -34,7 +34,8 @@ import {
   Info,
   MessageSquare,
   Lock,
-  Crown
+  Crown,
+  Copy
 } from 'lucide-react';
 import {
   RegisteredCertificateItem,
@@ -45,7 +46,9 @@ import {
   getAllRegisteredCertificates,
   verifyCertificateWithServerQR,
   ServerVerificationResult,
-  ServerVerificationSeal
+  ServerVerificationSeal,
+  syncCertificatesByPhoneFromFirestore,
+  getCertificateDownloadUrl
 } from '../services/certificateRegistryService';
 import {
   sendRealOtp,
@@ -82,7 +85,9 @@ import { RoyalFourCorners, RoyalCenterFlourish } from './common/RoyalCertificate
 import { OfficialVerifiedBadge } from './common/OfficialVerifiedBadge';
 import { AppointmentLetterModal } from './common/AppointmentLetterModal';
 import { DonationLetterheadA4Document } from './common/DonationLetterheadA4Document';
-import { findStaffMember } from '../services/staffService';
+import { findStaffMember, syncStaffFromCloud, getStaffDownloadUrl } from '../services/staffService';
+import { fetchRemoteMembers } from '../services/membershipService';
+import { getCertificateVerifyUrl, getPublicAppBaseUrl } from '../utils/appUrl';
 import { getOptimizedImageUrl } from '../utils/imageOptimizer';
 import { downloadVerificationQrBadge } from '../utils/downloadVerificationQr';
 import toast from 'react-hot-toast';
@@ -318,6 +323,13 @@ export const DownloadCertificatesModal: React.FC<DownloadCertificatesModalProps>
     setIsResyncing(true);
     try {
       const clean = normalizePhoneNumber(phoneNumber);
+      if (isOnline && clean.length === 10) {
+        await Promise.all([
+          syncCertificatesByPhoneFromFirestore(clean).catch(() => []),
+          syncStaffFromCloud(clean).catch(() => []),
+          fetchRemoteMembers().catch(() => [])
+        ]);
+      }
       const records = getCertificatesByPhone(clean);
       if (records.length > 0) {
         const saved = savePhoneCertificatesToOfflineCache(clean, records, 'online_synced');
@@ -514,7 +526,14 @@ export const DownloadCertificatesModal: React.FC<DownloadCertificatesModalProps>
           setCachedSessionInfo(cached);
         }
       } else {
-        // Standard registry fetch
+        // Cross-device Firestore phone sync + Staff/Member hydration
+        if (isOnline && cleanPhone.length === 10) {
+          await Promise.all([
+            syncCertificatesByPhoneFromFirestore(cleanPhone).catch(() => []),
+            syncStaffFromCloud(cleanPhone).catch(() => []),
+            fetchRemoteMembers().catch(() => [])
+          ]);
+        }
         records = getCertificatesByPhone(cleanPhone);
         if (records.length > 0) {
           const saved = savePhoneCertificatesToOfflineCache(cleanPhone, records, isOnline ? 'online_synced' : 'offline_fallback');
@@ -732,7 +751,7 @@ export const DownloadCertificatesModal: React.FC<DownloadCertificatesModalProps>
 
     try {
       // Step 1: Server-Side QR Verification step using Firebase Admin SDK matching generated certificate ID against Firestore database
-      const qrUrl = `https://jeevanjyotifoundation.org/?verify=${encodeURIComponent(item.id)}`;
+      const qrUrl = getCertificateVerifyUrl(item.id);
       const verifyResult = await verifyCertificateWithServerQR(item.id, qrUrl, format, item);
 
       if (!verifyResult.verified || !verifyResult.authorized) {
@@ -819,7 +838,7 @@ export const DownloadCertificatesModal: React.FC<DownloadCertificatesModalProps>
   const handleInspectServerQR = async (item: RegisteredCertificateItem) => {
     setIsVerifyingCardId(item.id);
     try {
-      const qrUrl = `https://jeevanjyotifoundation.org/?verify=${encodeURIComponent(item.id)}`;
+      const qrUrl = getCertificateVerifyUrl(item.id);
       const result = await verifyCertificateWithServerQR(item.id, qrUrl, 'preview', item);
       setInspectingVerification(result);
     } catch (e) {
@@ -844,7 +863,7 @@ export const DownloadCertificatesModal: React.FC<DownloadCertificatesModalProps>
 
     setActiveExportItem(item);
     setVerificationError(null);
-    const qrUrl = `https://jeevanjyotifoundation.org/?verify=${encodeURIComponent(item.id)}`;
+    const qrUrl = getCertificateVerifyUrl(item.id);
     const verifyResult = await verifyCertificateWithServerQR(item.id, qrUrl, 'preview', item);
     if (!verifyResult.verified || !verifyResult.authorized) {
       setVerificationError('Firebase Admin सत्यापन विफल: मुद्रण की अनुमति नहीं है।');
@@ -873,9 +892,26 @@ export const DownloadCertificatesModal: React.FC<DownloadCertificatesModalProps>
 
   // Direct WhatsApp Share
   const handleShareWhatsApp = (item: RegisteredCertificateItem) => {
-    const text = `*जीवन ज्योति फाउंडेशन (रजि. ग़ाज़ीपुर, उत्तर प्रदेश, भारत)*\n\n📜 *${item.titleHindi}*\n👤 धारक: ${item.recipientName}\n🆔 प्रमाण पत्र संख्या: ${item.id}\n📅 जारी दिनांक: ${item.issueDate}\n\n🔍 अधिकृत ऑनलाइन सत्यापन लिंक:\nhttps://jeevanjyotifoundation.org/verify?cert_id=${encodeURIComponent(item.id)}\n\n✨ नीति आयोग दर्पण एवं समाज कल्याण पंजीकृत संस्था।`;
+    const isStaff = isStaffIdDoc(item) || item.type === 'staff_id' || item.id.toUpperCase().includes('STF');
+    const downloadUrl = isStaff
+      ? getStaffDownloadUrl(item.id.replace(/-APPT$/i, ''), item.phone)
+      : getCertificateDownloadUrl(item.id, item.phone);
+    const verifyUrl = getCertificateVerifyUrl(item.id);
+    const text = `*जीवन ज्योति फाउंडेशन (रजि. ग़ाज़ीपुर, उत्तर प्रदेश, भारत)*\n\n📜 *${item.titleHindi}*\n👤 धारक: ${item.recipientName}\n🆔 प्रमाण पत्र संख्या: ${item.id}\n📅 जारी दिनांक: ${item.issueDate}\n\n📥 डायरेक्ट डाउनलोड लिंक:\n${downloadUrl}\n\n🔍 अधिकृत ऑनलाइन सत्यापन लिंक:\n${verifyUrl}\n\n✨ नीति आयोग दर्पण एवं समाज कल्याण पंजीकृत संस्था।`;
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
     window.open(url, '_blank');
+  };
+
+  // Copy Direct Download Link
+  const handleCopyDownloadLink = (item: RegisteredCertificateItem) => {
+    const isStaff = isStaffIdDoc(item) || item.type === 'staff_id' || item.id.toUpperCase().includes('STF');
+    const downloadUrl = isStaff
+      ? getStaffDownloadUrl(item.id.replace(/-APPT$/i, ''), item.phone)
+      : getCertificateDownloadUrl(item.id, item.phone);
+    navigator.clipboard.writeText(downloadUrl);
+    setCopiedId(`LINK:${item.id}`);
+    toast.success('डाउनलोड व शेयर लिंक कॉपी हो गया!', { icon: '🔗' });
+    setTimeout(() => setCopiedId(null), 2200);
   };
 
   // Copy ID
@@ -1910,6 +1946,23 @@ export const DownloadCertificatesModal: React.FC<DownloadCertificatesModalProps>
                                     <Share2 className="w-4 h-4" />
                                   </button>
 
+                                  {/* 6b. Copy Direct Download Link */}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyDownloadLink(item)}
+                                    className="px-2.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1 text-[11px] font-bold"
+                                    title="डाउनलोड लिंक कॉपी करें"
+                                  >
+                                    {copiedId === `LINK:${item.id}` ? (
+                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                    <span className="hidden sm:inline">
+                                      {copiedId === `LINK:${item.id}` ? 'कॉपी हुआ' : 'लिंक'}
+                                    </span>
+                                  </button>
+
                                   {/* 7. Print */}
                                   <button
                                     type="button"
@@ -2081,7 +2134,7 @@ export const DownloadCertificatesModal: React.FC<DownloadCertificatesModalProps>
                       आधिकारिक सार्वजनिक सत्यापन यूआरएल:
                     </p>
                     <p className="text-[10px] font-mono text-amber-800 truncate">
-                      https://jeevanjyotifoundation.org/?verify={inspectingVerification.certificateId}
+                      {getCertificateVerifyUrl(inspectingVerification.certificateId)}
                     </p>
                   </div>
                   <CertificateVerificationQR
@@ -2100,7 +2153,7 @@ export const DownloadCertificatesModal: React.FC<DownloadCertificatesModalProps>
                       downloadVerificationQrBadge({
                         certificateId: inspectingVerification.certificateId,
                         recipientName: inspectingVerification.recipientName,
-                        verificationUrl: `https://jeevanjyotifoundation.org/?verify=${inspectingVerification.certificateId}`
+                        verificationUrl: getCertificateVerifyUrl(inspectingVerification.certificateId)
                       });
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#8B0000] hover:bg-[#6b0000] text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
@@ -2120,7 +2173,7 @@ export const DownloadCertificatesModal: React.FC<DownloadCertificatesModalProps>
                     downloadVerificationQrBadge({
                       certificateId: inspectingVerification.certificateId,
                       recipientName: inspectingVerification.recipientName,
-                      verificationUrl: `https://jeevanjyotifoundation.org/?verify=${inspectingVerification.certificateId}`
+                      verificationUrl: getCertificateVerifyUrl(inspectingVerification.certificateId)
                     });
                   }}
                   className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer text-xs"
@@ -2435,7 +2488,7 @@ export const DownloadCertificatesModal: React.FC<DownloadCertificatesModalProps>
                 {/* Official NGO Contact Pill */}
                 <div className="inline-flex items-center justify-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 backdrop-blur-xs text-amber-200 shadow-2xs mb-1">
                   <span className="text-[8.5px] font-black font-mono tracking-wider text-amber-100">
-                    हेल्पलाइन: (+91) 8052361666 • www.jeevanjyotifoundation.org
+                    हेल्पलाइन: (+91) 8052361666 • {getPublicAppBaseUrl().replace(/^https?:\/\//, '')}
                   </span>
                 </div>
 

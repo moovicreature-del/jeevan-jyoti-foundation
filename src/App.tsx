@@ -42,6 +42,7 @@ import { initAutomatedPublicArchiveBackgroundSync } from './services/publicVerif
 import { autoHydrateFromGitHubSyncedData } from './services/adminService';
 import { useHomeContent } from './context/HomeContentContext';
 import { GlobalSkeletonLoader } from './components/common/GlobalSkeletonLoader';
+import { getPublicAppBaseUrl } from './utils/appUrl';
 
 // Direct Modals Imports
 import { VolunteerCertificateModal } from './components/VolunteerCertificateModal';
@@ -119,9 +120,7 @@ export function App() {
 
   // Web Share API handler for #home-gallery-showcase NGO campaign showcase
   const handleShareCampaignGallery = async () => {
-    const shareUrl = typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}#home-gallery-showcase`
-      : 'https://jeevanjyotifoundation.org/#home-gallery-showcase';
+    const shareUrl = `${getPublicAppBaseUrl()}/#home-gallery-showcase`;
     const shareData = {
       title: 'जीवन ज्योति फाउंडेशन - ग़ाज़ीपुर सेवा अभियानों की लाइव फ़ोटो गैलरी',
       text: 'जीवन ज्योति फाउंडेशन, ग़ाज़ीपुर के शिक्षा, अन्नपूर्णा भोजन व स्वास्थ्य सेवा अभियानों की लाइव फ़ोटो गैलरी देखें:',
@@ -168,6 +167,7 @@ export function App() {
   const [showStaffModal, setShowStaffModal] = useState(false);
   const [staffModalTab, setStaffModalTab] = useState<'options' | 'registration' | 'download'>('options');
   const [urlStaffId, setUrlStaffId] = useState<string | null>(null);
+  const [urlStaffPhone, setUrlStaffPhone] = useState<string | null>(null);
   const [activeFormTab, setActiveFormTab] = useState<'appreciation' | 'volunteer' | 'festival' | 'verification' | 'donation' | null>(null);
 
   // Check URL params and boot background services on mount
@@ -275,12 +275,19 @@ export function App() {
 
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
-      const verifyParam =
+      const pathname = window.location.pathname || '';
+      let verifyParam =
         urlParams.get('verify') ||
         urlParams.get('cert_id') ||
         urlParams.get('id') ||
         urlParams.get('certNo') ||
         urlParams.get('receipt_no');
+
+      if (!verifyParam && pathname.startsWith('/verify/')) {
+        const segment = decodeURIComponent(pathname.replace(/^\/verify\/?/, '').split('/')[0] || '').trim();
+        if (segment) verifyParam = segment;
+      }
+
       if (verifyParam) {
         setVerifyRouteId(verifyParam);
       }
@@ -328,6 +335,9 @@ export function App() {
         urlParams.get('staffId');
       if (staffParam) {
         setUrlStaffId(staffParam);
+        if (phoneParam) {
+          setUrlStaffPhone(phoneParam);
+        }
         setStaffModalTab('download');
         setShowStaffModal(true);
       }
@@ -419,7 +429,36 @@ export function App() {
         <InsecureHttpAlert />
         <VerifyPage
           initialCertId={verifyRouteId}
-          onBack={() => setVerifyRouteId(null)}
+          onBack={() => {
+            setVerifyRouteId(null);
+            if (typeof window !== 'undefined' && window.history?.replaceState) {
+              window.history.replaceState({}, '', '/');
+            }
+          }}
+          onDownloadCertificate={({ certId, type, phone }) => {
+            const cleanPhone = (phone || '').replace(/[^0-9]/g, '').slice(-10);
+            setVerifyRouteId(null);
+            if (typeof window !== 'undefined' && window.history?.replaceState) {
+              window.history.replaceState({}, '', '/');
+            }
+            if (type === 'staff_id' || certId.toUpperCase().includes('STF')) {
+              setUrlStaffId(certId.replace(/-APPT$/i, ''));
+              if (cleanPhone) setUrlStaffPhone(cleanPhone);
+              setStaffModalTab('download');
+              setShowStaffModal(true);
+            } else if (type === 'membership_cert' || certId.toUpperCase().includes('MEM')) {
+              if (cleanPhone) setMembershipModalPhone(cleanPhone);
+              setMembershipModalTab('download');
+              setShowMembershipModal(true);
+            } else {
+              if (cleanPhone && cleanPhone.length === 10) {
+                setDownloadCertInitialPhone(cleanPhone);
+              }
+              setDownloadCertInitialId(certId);
+              setDownloadCertInitialTab(type || 'all');
+              setShowDownloadCertificatesModal(true);
+            }
+          }}
         />
         <Footer />
       </div>
@@ -858,9 +897,11 @@ export function App() {
             <StaffHubModal
               initialTab={staffModalTab}
               initialStaffId={urlStaffId}
+              initialPhone={urlStaffPhone}
               onClose={() => {
                 setShowStaffModal(false);
                 setUrlStaffId(null);
+                setUrlStaffPhone(null);
               }}
             />
           )}

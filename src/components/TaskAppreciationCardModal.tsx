@@ -20,6 +20,7 @@ import { CertificateLanguage, getTaskAppreciationMatter } from '../utils/certifi
 import { CertificateLanguageToggle } from './common/CertificateLanguageToggle';
 import { OfficialVerifiedBadge } from './common/OfficialVerifiedBadge';
 import { getOptimizedImageUrl } from '../utils/imageOptimizer';
+import { getCertificateVerifyUrl } from '../utils/appUrl';
 
 interface Props {
   task: TaskRecord;
@@ -583,7 +584,7 @@ export const TaskAppreciationCardModal: React.FC<Props> = ({ task, volunteerName
               issueDate: task.date,
               recipientPhone: volunteerPhone,
               purpose: `${task.title} - ${task.location}`,
-              qrVerifyUrl: typeof window !== 'undefined' ? `${window.location.origin}/?verify=${encodeURIComponent(certId)}` : undefined
+              qrVerifyUrl: getCertificateVerifyUrl(certId)
             }}
           />
         )}

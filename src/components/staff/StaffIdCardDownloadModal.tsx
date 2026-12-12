@@ -27,10 +27,18 @@ import {
   AlertCircle,
   XCircle,
   HelpCircle,
-  ArrowLeft
+  ArrowLeft,
+  Copy
 } from 'lucide-react';
 import { StaffMember, StaffCardTheme, StaffCardLanguage } from '../../types/staff';
-import { getAllStaffMembers, findStaffMember, findStaffByMobile } from '../../services/staffService';
+import {
+  getAllStaffMembers,
+  findStaffMember,
+  findStaffByMobile,
+  syncStaffFromCloud,
+  getStaffDownloadUrl
+} from '../../services/staffService';
+import { getCertificateVerifyUrl } from '../../utils/appUrl';
 import { StaffIdCard } from './StaffIdCard';
 import { exportElementAsPng, exportElementsAsMultiPagePdf, directPrintElement } from '../../utils/exportImage';
 import { OtpVerificationModal } from '../OtpVerificationModal';
@@ -40,12 +48,14 @@ import toast from 'react-hot-toast';
 
 interface StaffIdCardDownloadModalProps {
   initialStaff?: StaffMember | null;
+  initialPhone?: string | null;
   onClose: () => void;
   onOpenRegistrationForm: () => void;
 }
 
 export const StaffIdCardDownloadModal: React.FC<StaffIdCardDownloadModalProps> = ({
   initialStaff = null,
+  initialPhone = null,
   onClose,
   onOpenRegistrationForm
 }) => {
@@ -55,9 +65,11 @@ export const StaffIdCardDownloadModal: React.FC<StaffIdCardDownloadModalProps> =
   const [selectedStaff, setSelectedStaff] = useState<StaffMember | null>(initialStaff);
 
   // Mobile / Query Input State
-  const [mobileQuery, setMobileQuery] = useState(initialStaff ? initialStaff.mobile : '');
+  const [mobileQuery, setMobileQuery] = useState(initialStaff ? initialStaff.mobile : (initialPhone || ''));
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchSuccessNotice, setSearchSuccessNotice] = useState<string | null>(null);
+  const [isSearchingCloud, setIsSearchingCloud] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   // Card View States
   const [cardSide, setCardSide] = useState<'front' | 'back'>('front');
@@ -81,11 +93,13 @@ export const StaffIdCardDownloadModal: React.FC<StaffIdCardDownloadModalProps> =
     if (initialStaff) {
       setSelectedStaff(initialStaff);
       setMobileQuery(initialStaff.mobile);
+    } else if (initialPhone && !mobileQuery) {
+      setMobileQuery(initialPhone);
     }
-  }, [initialStaff]);
+  }, [initialStaff, initialPhone]);
 
   // Handle Search by Registered Mobile Number (or Staff ID)
-  const handleSearchSubmit = (e?: React.FormEvent, target: 'card' | 'appointment' = 'card') => {
+  const handleSearchSubmit = async (e?: React.FormEvent, target: 'card' | 'appointment' = 'card') => {
     if (e) e.preventDefault();
     setSearchError(null);
     setSearchSuccessNotice(null);
@@ -105,6 +119,22 @@ export const StaffIdCardDownloadModal: React.FC<StaffIdCardDownloadModalProps> =
 
     if (!found) {
       found = findStaffMember(trimmed);
+    }
+
+    // Cross-device cloud sync fallback if not found locally
+    if (!found) {
+      setIsSearchingCloud(true);
+      try {
+        await syncStaffFromCloud(digits.length >= 10 ? digits.slice(-10) : trimmed);
+        if (digits.length >= 10) {
+          found = findStaffByMobile(digits.slice(-10));
+        }
+        if (!found) {
+          found = findStaffMember(trimmed);
+        }
+      } finally {
+        setIsSearchingCloud(false);
+      }
     }
 
     if (found) {
@@ -254,16 +284,31 @@ export const StaffIdCardDownloadModal: React.FC<StaffIdCardDownloadModalProps> =
   // WhatsApp Share
   const handleWhatsAppShare = () => {
     if (!selectedStaff) return;
+    const downloadUrl = getStaffDownloadUrl(selectedStaff.id, selectedStaff.mobile);
+    const verifyUrl = getCertificateVerifyUrl(selectedStaff.id);
     const text = encodeURIComponent(
       `*जीवन ज्योति फाउंडेशन ग़ाज़ीपुर - आधिकारिक स्टाफ पहचान पत्र*\n\n` +
         `👤 नाम: ${selectedStaff.fullName}\n` +
         `💼 पदनाम: ${selectedStaff.designation}\n` +
         `🆔 स्टाफ आईडी: ${selectedStaff.id}\n` +
-        `🩸 रक्त समूह: ${selectedStaff.bloodGroup}\n` +
-        `🌐 ऑनलाइन सत्यापन लिंक: ${window.location.origin}/?verify=${selectedStaff.id}\n\n` +
+        `🩸 रक्त समूह: ${selectedStaff.bloodGroup}\n\n` +
+        `📥 डायरेक्ट डाउनलोड लिंक:\n${downloadUrl}\n\n` +
+        `🌐 ऑनलाइन सत्यापन लिंक:\n${verifyUrl}\n\n` +
         `_सरकारी पंजीकृत संस्था (Reg: UP/2018/0207700)_`
     );
     window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
+  };
+
+  // Copy Direct Download Link
+  const handleCopyDownloadLink = () => {
+    if (!selectedStaff) return;
+    const downloadUrl = getStaffDownloadUrl(selectedStaff.id, selectedStaff.mobile);
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(downloadUrl);
+      setCopiedLink(true);
+      toast.success('स्टाफ आई-कार्ड डाउनलोड लिंक कॉपी हो गया!', { icon: '🔗' });
+      setTimeout(() => setCopiedLink(false), 2500);
+    }
   };
 
   return (
@@ -344,11 +389,12 @@ export const StaffIdCardDownloadModal: React.FC<StaffIdCardDownloadModalProps> =
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="submit"
+                  disabled={isSearchingCloud}
                   onClick={(e) => handleSearchSubmit(e, 'card')}
-                  className="flex-1 sm:flex-none px-5 py-2.5 bg-gradient-to-r from-[#8B0000] to-red-700 hover:from-red-800 hover:to-red-900 text-white text-xs sm:text-sm font-black rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0"
+                  className="flex-1 sm:flex-none px-5 py-2.5 bg-gradient-to-r from-[#8B0000] to-red-700 hover:from-red-800 hover:to-red-900 text-white text-xs sm:text-sm font-black rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-60"
                 >
                   <Search className="w-4 h-4" />
-                  <span>आई-कार्ड खोलें (Open Card)</span>
+                  <span>{isSearchingCloud ? 'खोज रहे हैं...' : 'आई-कार्ड खोलें (Open Card)'}</span>
                 </button>
 
                 <button
@@ -951,25 +997,36 @@ export const StaffIdCardDownloadModal: React.FC<StaffIdCardDownloadModalProps> =
                     </button>
 
                     {/* Secondary Actions Grid */}
-                    <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="grid grid-cols-3 gap-2 pt-1">
                       {/* Print */}
                       <button
                         type="button"
                         onClick={handlePrint}
-                        className="py-2.5 px-3 bg-white border border-gray-300 hover:border-gray-400 text-gray-800 font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="py-2.5 px-2.5 bg-white border border-gray-300 hover:border-gray-400 text-gray-800 font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <Printer className="w-4 h-4 text-gray-700" />
-                        <span>प्रिंट करें (Print)</span>
+                        <Printer className="w-4 h-4 text-gray-700 shrink-0" />
+                        <span className="truncate">प्रिंट करें</span>
                       </button>
 
                       {/* WhatsApp Share */}
                       <button
                         type="button"
                         onClick={handleWhatsAppShare}
-                        className="py-2.5 px-3 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="py-2.5 px-2.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <Share2 className="w-4 h-4 text-emerald-600" />
-                        <span>शेयर करें (WhatsApp)</span>
+                        <Share2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span className="truncate">WhatsApp</span>
+                      </button>
+
+                      {/* Copy Download Link */}
+                      <button
+                        type="button"
+                        onClick={handleCopyDownloadLink}
+                        className="py-2.5 px-2.5 bg-blue-50 hover:bg-blue-100 border border-blue-300 text-blue-900 font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                        title="आई-कार्ड डाउनलोड व सत्यापन लिंक कॉपी करें"
+                      >
+                        {copiedLink ? <Check className="w-4 h-4 text-emerald-600 shrink-0" /> : <Copy className="w-4 h-4 text-blue-700 shrink-0" />}
+                        <span className="truncate">{copiedLink ? 'कॉपी हुआ!' : 'लिंक कॉपी'}</span>
                       </button>
                     </div>
 

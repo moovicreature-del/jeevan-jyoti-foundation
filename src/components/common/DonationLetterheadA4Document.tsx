@@ -13,6 +13,7 @@ import { Check, Award, Heart, ShieldCheck, FileCheck } from 'lucide-react';
 import { amountToWordsIndian } from '../../utils/numberToWords';
 import { getDonorTier } from '../../utils/donorTiers';
 import { getOptimizedImageUrl } from '../../utils/imageOptimizer';
+import { getCertificateVerifyUrl } from '../../utils/appUrl';
 
 export interface DonationLetterheadProps {
   id?: string;
@@ -55,9 +56,7 @@ export const DonationLetterheadA4Document: React.FC<DonationLetterheadProps> = (
   const tier = getDonorTier(donation.amount);
 
   // Verification URL
-  const verifyUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/?verify=${encodeURIComponent(receiptNumber)}`
-    : `https://jeevanjyotifoundation.org/?verify=${encodeURIComponent(receiptNumber)}`;
+  const verifyUrl = getCertificateVerifyUrl(receiptNumber);
 
   // Donor Photo Fallback (high-res authentic Indian donor portrait or foundation emblem)
   const photo = donorPhotoUrl || donation.photoUrl || 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=160&auto=format&fit=crop&q=80';
@@ -156,14 +155,19 @@ export const DonationLetterheadA4Document: React.FC<DonationLetterheadProps> = (
           </div>
 
           {/* QR Code */}
-          <div className="flex flex-col items-center">
-            <div className="p-1 bg-white border border-slate-300 rounded-lg shadow-2xs">
+          <a
+            href={verifyUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex flex-col items-center group"
+          >
+            <div className="p-1 bg-white border border-slate-300 rounded-lg shadow-2xs group-hover:border-amber-500 transition-colors">
               <QRCodeSVG value={verifyUrl} size={62} level="M" />
             </div>
             <span className="text-[7.5px] font-black text-emerald-800 uppercase mt-0.5 tracking-tight">
               Scan to Verify ✓
             </span>
-          </div>
+          </a>
         </div>
       </div>
 

@@ -8,8 +8,12 @@ import { INITIAL_STAFF_MEMBERS } from '../data/initialStaffData';
 import {
   saveCertificateToRegistry,
   deleteCertificateFromRegistry,
-  cancelCertificateInRegistry
+  cancelCertificateInRegistry,
+  syncCertificatesFromFirestore,
+  fetchCertificateFromFirestoreById
 } from './certificateRegistryService';
+import { fetchPublicArchivedCertificate } from './publicVerifiedArchiveService';
+import { getStaffDirectDownloadUrl, getCertificateVerifyUrl } from '../utils/appUrl';
 
 const STAFF_STORAGE_KEY = 'jjf_staff_registry_v3';
 
@@ -234,10 +238,107 @@ export function registerNewStaffMember(
 /**
  * Get direct URL for staff member to download their ID card
  */
-export function getStaffDownloadUrl(staffId: string): string {
-  if (typeof window === 'undefined') return '';
-  const origin = window.location.origin;
-  return `${origin}/?downloadStaffCard=${encodeURIComponent(staffId)}`;
+export function getStaffDownloadUrl(staffId: string, phone?: string): string {
+  return getStaffDirectDownloadUrl(staffId, phone);
+}
+
+/**
+ * Sync staff members from Firestore issued_certificates / public_verified_archive so shared download links work across devices
+ */
+export async function syncStaffFromCloud(queryOrPhone?: string): Promise<StaffMember[]> {
+  try {
+    const syncedCerts = await syncCertificatesFromFirestore();
+    const candidateItems = [...syncedCerts];
+
+    if (queryOrPhone && !/^\d{10}$/.test(queryOrPhone.replace(/\D/g, ''))) {
+      const directCert = await fetchCertificateFromFirestoreById(queryOrPhone).catch(() => null);
+      if (directCert) candidateItems.unshift(directCert);
+
+      const pubArchived = await fetchPublicArchivedCertificate(queryOrPhone).catch(() => null);
+      if (pubArchived?.rawRecord) {
+        candidateItems.unshift(pubArchived.rawRecord);
+      } else if (pubArchived && pubArchived.certificateId.toUpperCase().includes('STF')) {
+        candidateItems.unshift({
+          id: pubArchived.certificateId,
+          type: 'staff_id',
+          recipientName: pubArchived.recipientName,
+          fatherOrHusbandName: pubArchived.fatherOrHusbandName,
+          phone: pubArchived.phone,
+          issueDate: pubArchived.issueDate,
+          categoryOrPurpose: pubArchived.categoryOrPurpose,
+          photoUrl: pubArchived.photoUrl,
+          details: pubArchived.details,
+          approvalStatus: pubArchived.verificationStatus === 'REVOKED' ? 'cancelled' : 'approved'
+        } as any);
+      }
+    }
+
+    const currentStaff = getAllStaffMembers();
+    const mergedMap = new Map<string, StaffMember>();
+    currentStaff.forEach((s) => mergedMap.set(s.id.toUpperCase(), s));
+
+    candidateItems.forEach((item: any) => {
+      if (!item || !item.id) return;
+      const cleanId = String(item.id).replace(/-APPT$/i, '').toUpperCase();
+      if (!cleanId.includes('STF') && item.type !== 'staff_id' && !item.rawStaff) return;
+
+      const raw = item.rawStaff;
+      if (raw && raw.id) {
+        const mappedStatus: StaffMember['status'] =
+          item.approvalStatus === 'approved'
+            ? 'approved'
+            : item.approvalStatus === 'rejected'
+            ? 'rejected'
+            : item.approvalStatus === 'cancelled'
+            ? 'cancelled'
+            : raw.status || 'approved';
+        mergedMap.set(raw.id.toUpperCase(), { ...raw, status: mappedStatus });
+      } else if (cleanId.startsWith('JJF-STF')) {
+        const parts = (item.categoryOrPurpose || '').split('•').map((p: string) => p.trim());
+        const reconstructed: StaffMember = {
+          id: cleanId,
+          fullName: item.recipientName || 'स्टाफ सदस्य',
+          relationType: 'Father',
+          fatherOrHusbandName: item.fatherOrHusbandName || 'संस्था अभिभावक',
+          mobile: String(item.phone || '').replace(/[^0-9]/g, '').slice(-10),
+          emergencyContact: '8052361666',
+          designation: parts[0] || 'Staff Member',
+          department: parts[1] || 'समाज सेवा विभाग',
+          bloodGroup: 'O+',
+          dateOfJoining: item.issueDate || '2026-01-15',
+          dutyLocation: 'गाज़ीपुर, उत्तर प्रदेश',
+          photoUrl: item.photoUrl || '',
+          staffBadgeLevel: 'कार्यकारी स्टाफ (Executive Staff)',
+          address: item.address || 'गाज़ीपुर, उत्तर प्रदेश',
+          status:
+            item.approvalStatus === 'rejected'
+              ? 'rejected'
+              : item.approvalStatus === 'cancelled'
+              ? 'cancelled'
+              : item.approvalStatus === 'pending'
+              ? 'pending'
+              : 'approved',
+          approvedAt: item.approvedAt,
+          approvedBy: item.approvedBy,
+          createdAt: item.createdAt || new Date().toISOString()
+        };
+        if (!mergedMap.has(cleanId)) {
+          mergedMap.set(cleanId, reconstructed);
+        }
+      }
+    });
+
+    const finalList = Array.from(mergedMap.values());
+    if (typeof window !== 'undefined' && finalList.length > 0) {
+      try {
+        localStorage.setItem(STAFF_STORAGE_KEY, JSON.stringify(finalList));
+      } catch {}
+    }
+    return finalList;
+  } catch (err) {
+    console.debug('Staff cloud sync note:', err);
+    return getAllStaffMembers();
+  }
 }
 
 /**
@@ -245,7 +346,8 @@ export function getStaffDownloadUrl(staffId: string): string {
  */
 export function generateStaffApprovalWhatsAppUrl(staff: StaffMember): string {
   const cleanMobile = staff.mobile.replace(/[^0-9]/g, '').slice(-10);
-  const downloadUrl = getStaffDownloadUrl(staff.id);
+  const downloadUrl = getStaffDownloadUrl(staff.id, cleanMobile);
+  const verifyUrl = getCertificateVerifyUrl(staff.id);
 
   const message = `*जीवन ज्योति फाउंडेशन (ग़ाज़ीपुर, उ.प्र.)*
 *आधिकारिक स्टाफ पहचान पत्र स्वीकृति सूचना (Staff ID Approved)*
@@ -260,6 +362,9 @@ export function generateStaffApprovalWhatsAppUrl(staff: StaffMember): string {
 
 📄 *अपना 2-Page प्रिंट-रेडी पहचान पत्र डाउनलोड करने का आधिकारिक लिंक:*
 ${downloadUrl}
+
+🔍 *ऑनलाइन सत्यापन लिंक:*
+${verifyUrl}
 
 🔒 *सुरक्षा निर्देश:* ऊपर दिए गए लिंक को खोलें और अपने रजिस्टर्ड मोबाइल नंबर (*+91 ${cleanMobile}*) पर प्राप्त OTP सत्यापित करके अपना पहचान पत्र तुरंत डाउनलोड करें।
 

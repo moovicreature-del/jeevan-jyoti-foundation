@@ -18,6 +18,7 @@ import { CertificateLanguageToggle } from './common/CertificateLanguageToggle';
 import { OfficialVerifiedBadge } from './common/OfficialVerifiedBadge';
 import { AppointmentLetterModal } from './common/AppointmentLetterModal';
 import { getOptimizedImageUrl } from '../utils/imageOptimizer';
+import { getPublicAppBaseUrl, getCertificateVerifyUrl } from '../utils/appUrl';
 
 interface Props {
   volunteer?: Partial<Volunteer> | null;
@@ -673,7 +674,15 @@ export const SwayamSewakCardModal: React.FC<Props> = ({ volunteer, onClose, onOp
               {/* Official NGO Contact Pill */}
               <div className="inline-flex items-center justify-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 backdrop-blur-xs text-amber-200 shadow-2xs mb-1">
                 <span className="text-[8.5px] font-black font-mono tracking-wider text-amber-100">
-                  हेल्पलाइन: (+91) 8052361666 • www.jeevanjyotifoundation.org
+                  हेल्पलाइन: (+91) 8052361666 •{' '}
+                  <a
+                    href={getCertificateVerifyUrl(cardId)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline text-amber-100"
+                  >
+                    {getPublicAppBaseUrl().replace(/^https?:\/\//, '')}
+                  </a>
                 </span>
               </div>
 
@@ -938,7 +947,8 @@ export const SwayamSewakCardModal: React.FC<Props> = ({ volunteer, onClose, onOp
               role: cardRole,
               area: cardArea,
               address: `${address.wardOrVillage || ''}, ${address.block || ''}, ${address.district || ''}`,
-              photoUrl: photoUrl || undefined
+              photoUrl: photoUrl || undefined,
+              qrVerifyUrl: getCertificateVerifyUrl(cardId)
             }}
           />
         )}

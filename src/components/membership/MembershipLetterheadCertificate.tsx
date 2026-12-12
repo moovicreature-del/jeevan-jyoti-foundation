@@ -32,6 +32,7 @@ import { BrandLogo } from '../common/BrandLogo';
 import { RoyalCertificateSeal } from '../common/RoyalCertificateSeal';
 import { getOptimizedImageUrl } from '../../utils/imageOptimizer';
 import { OFFICIAL_PHOTO_CROSS_STAMP_BASE64 } from '../../data/officialPhotoStampData';
+import { getCertificateVerifyUrl, getPublicAppBaseUrl } from '../../utils/appUrl';
 import toast from 'react-hot-toast';
 
 export interface MembershipLetterheadCertificateProps {
@@ -71,9 +72,8 @@ export const MembershipLetterheadCertificate: React.FC<MembershipLetterheadCerti
         year: 'numeric'
       });
 
-  const verifyUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/?verify=${encodeURIComponent(member.id)}`
-    : `https://jeevanjyotifoundation.org/?verify=${encodeURIComponent(member.id)}`;
+  const verifyUrl = getCertificateVerifyUrl(member.id);
+  const memberDownloadUrl = `${getPublicAppBaseUrl()}/?membership=download&tab=download&phone=${encodeURIComponent((member.phone || '').replace(/\D/g, '').slice(-10))}`;
 
   const refNo = certNumber;
   const subject = `आधिकारिक संस्था सदस्यता प्रमाण पत्र - ${member.planNameHindi} (Official NGO Membership Certificate)`;
@@ -164,6 +164,7 @@ export const MembershipLetterheadCertificate: React.FC<MembershipLetterheadCerti
       `🎖️ *सदस्यता श्रेणी:* ${member.planNameHindi}\n` +
       `📅 *वैधता अवधि:* ${member.validTill || 'आजीवन'}\n` +
       `🏛️ *पंजीकृत संस्था:* जीवन ज्योति फाउंडेशन (UP/2018/0207700)\n\n` +
+      `📥 *डाउनलोड लिंक:* ${memberDownloadUrl}\n\n` +
       `🔗 *ऑनलाइन सत्यापन लिंक:* ${verifyUrl}`;
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
   };
@@ -402,7 +403,12 @@ export const MembershipLetterheadCertificate: React.FC<MembershipLetterheadCerti
               </div>
 
               {/* Scannable Verification QR Code */}
-              <div className="shrink-0 flex flex-col items-center bg-white p-2 rounded-xl border border-amber-300 shadow-2xs">
+              <a
+                href={verifyUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 flex flex-col items-center bg-white p-2 rounded-xl border border-amber-300 shadow-2xs hover:border-amber-500 transition-colors"
+              >
                 <QRCodeSVG
                   value={verifyUrl}
                   size={76}
@@ -412,7 +418,7 @@ export const MembershipLetterheadCertificate: React.FC<MembershipLetterheadCerti
                 <span className="text-[8px] font-bold text-slate-500 mt-1 uppercase tracking-tight">
                   स्कैन कर सत्यापन करें
                 </span>
-              </div>
+              </a>
             </div>
 
             {/* 3. FORMAL CERTIFICATION DECLARATION TEXT */}

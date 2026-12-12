@@ -26,6 +26,7 @@ import { CertificateLanguageToggle } from './common/CertificateLanguageToggle';
 import { OfficialVerifiedBadge } from './common/OfficialVerifiedBadge';
 import { getOptimizedImageUrl } from '../utils/imageOptimizer';
 import { JJFOfficialAttachedPoster } from './common/JJFOfficialAttachedPoster';
+import { getCertificateVerifyUrl } from '../utils/appUrl';
 
 interface Props {
   greeting: FestivalGreetingRecord;
@@ -208,7 +209,8 @@ export const FestivalCertificateModal: React.FC<Props> = ({ greeting, onClose })
 
   const handleWhatsAppShare = () => {
     if (!validatePhotoRequirement()) return;
-    const shareText = `🪔 *जीवन ज्योति फाउंडेशन (गाज़ीपुर)* 🪔\n\n✨ *${greeting.festivalNameHindi} की हार्दिक शुभकामनाएं!* ✨\n\nआदरणीय *${greeting.recipientName}* (${greeting.recipientTitle}),\n\n"${greeting.customMessage || festivalInfo.blessingHindi}"\n\n📜 *आधिकारिक शुभकामना प्रमाण पत्र ID:* ${greeting.id}\n🌐 *सत्यापन लिंक:* ${window.location.origin}/?verify=${greeting.id}\n\n*सस्नेह:* शैलेश प्रधान (प्रबंधक / सचिव)\nजीवन ज्योति फाउंडेशन, गाज़ीपुर (उ.प्र.)\nReg. No: 03373 | NITI Aayog: UP/2023/0360341`;
+    const verifyUrl = getCertificateVerifyUrl(greeting.id);
+    const shareText = `🪔 *जीवन ज्योति फाउंडेशन (गाज़ीपुर)* 🪔\n\n✨ *${greeting.festivalNameHindi} की हार्दिक शुभकामनाएं!* ✨\n\nआदरणीय *${greeting.recipientName}* (${greeting.recipientTitle}),\n\n"${greeting.customMessage || festivalInfo.blessingHindi}"\n\n📜 *आधिकारिक शुभकामना प्रमाण पत्र ID:* ${greeting.id}\n🌐 *सत्यापन लिंक:* ${verifyUrl}\n\n*सस्नेह:* शैलेश प्रधान (प्रबंधक / सचिव)\nजीवन ज्योति फाउंडेशन, गाज़ीपुर (उ.प्र.)\nReg. No: 03373 | NITI Aayog: UP/2023/0360341`;
     const whatsappUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`;
     window.open(whatsappUrl, '_blank');
   };
@@ -790,7 +792,7 @@ export const FestivalCertificateModal: React.FC<Props> = ({ greeting, onClose })
               issueDate: greeting.date,
               recipientPhone: recipientPhone,
               purpose: greeting.customMessage || festivalInfo.blessingHindi,
-              qrVerifyUrl: typeof window !== 'undefined' ? `${window.location.origin}/?verify=${encodeURIComponent(greeting.id)}` : undefined
+              qrVerifyUrl: getCertificateVerifyUrl(greeting.id)
             }}
           />
         )}

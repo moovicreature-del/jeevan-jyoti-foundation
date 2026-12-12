@@ -4,6 +4,7 @@ import { CertificateVerificationQR } from '../CertificateVerificationQR';
 import { RoyalCertificateSeal } from './RoyalCertificateSeal';
 import { ShaileshPradhanSignature } from '../DigitalSignature';
 import { FOUNDATION_INFO } from '../../data/foundationData';
+import { getCertificateVerifyUrl, normalizeShareableUrl } from '../../utils/appUrl';
 
 export interface RoyalCertificateFooterProps {
   certificateId: string;
@@ -68,11 +69,9 @@ export const RoyalCertificateFooter: React.FC<RoyalCertificateFooterProps> = ({
   className = '',
   style
 }) => {
-  const dynamicVerifyUrl =
-    verificationUrl ||
-    (typeof window !== 'undefined' && window.location.origin
-      ? `${window.location.origin}/?verify=${encodeURIComponent(certificateId)}`
-      : `https://jeevanjyotifoundation.org/?verify=${encodeURIComponent(certificateId)}`);
+  const dynamicVerifyUrl = verificationUrl
+    ? normalizeShareableUrl(verificationUrl, certificateId)
+    : getCertificateVerifyUrl(certificateId);
 
   const dynamicIssueDate =
     issueDate ||
@@ -111,6 +110,7 @@ export const RoyalCertificateFooter: React.FC<RoyalCertificateFooterProps> = ({
           <CertificateVerificationQR
             certificateId={certificateId}
             size={qrSize}
+            verificationUrl={dynamicVerifyUrl}
             showId={false}
             subText=""
           />

@@ -17,19 +17,21 @@ import {
   Users
 } from 'lucide-react';
 import { StaffMember } from '../../types/staff';
-import { findStaffMember } from '../../services/staffService';
+import { findStaffMember, syncStaffFromCloud } from '../../services/staffService';
 import { StaffRegistrationModal } from './StaffRegistrationModal';
 import { StaffIdCardDownloadModal } from './StaffIdCardDownloadModal';
 
 interface StaffHubModalProps {
   initialTab?: 'options' | 'registration' | 'download';
   initialStaffId?: string | null;
+  initialPhone?: string | null;
   onClose: () => void;
 }
 
 export const StaffHubModal: React.FC<StaffHubModalProps> = ({
   initialTab = 'options',
   initialStaffId,
+  initialPhone,
   onClose
 }) => {
   const [currentView, setCurrentView] = useState<'options' | 'registration' | 'download'>(
@@ -43,13 +45,28 @@ export const StaffHubModal: React.FC<StaffHubModalProps> = ({
   });
 
   React.useEffect(() => {
+    let active = true;
     if (initialStaffId) {
       const found = findStaffMember(initialStaffId);
       if (found) {
         setTargetStaff(found);
         setCurrentView('download');
+      } else {
+        setCurrentView('download');
+        syncStaffFromCloud(initialStaffId)
+          .then(() => {
+            if (!active) return;
+            const synced = findStaffMember(initialStaffId);
+            if (synced) {
+              setTargetStaff(synced);
+            }
+          })
+          .catch(() => {});
       }
     }
+    return () => {
+      active = false;
+    };
   }, [initialStaffId]);
 
   // If user opened Registration Form directly
@@ -70,6 +87,7 @@ export const StaffHubModal: React.FC<StaffHubModalProps> = ({
     return (
       <StaffIdCardDownloadModal
         initialStaff={targetStaff}
+        initialPhone={initialPhone}
         onClose={onClose}
         onOpenRegistrationForm={() => setCurrentView('registration')}
       />

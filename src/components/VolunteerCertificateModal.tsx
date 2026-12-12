@@ -20,6 +20,7 @@ import { CertificateLanguage, getVolunteerCertMatter } from '../utils/certificat
 import { CertificateLanguageToggle } from './common/CertificateLanguageToggle';
 import { OfficialVerifiedBadge } from './common/OfficialVerifiedBadge';
 import { getOptimizedImageUrl } from '../utils/imageOptimizer';
+import { getCertificateVerifyUrl } from '../utils/appUrl';
 
 interface Props {
   volunteer: Volunteer;
@@ -806,7 +807,7 @@ export const VolunteerCertificateModal: React.FC<Props> = ({ volunteer, onClose 
               issueDate: issueDate,
               recipientPhone: volunteerPhone,
               purpose: `${areaHindi} (${areaContribution})`,
-              qrVerifyUrl: typeof window !== 'undefined' ? `${window.location.origin}/?verify=${encodeURIComponent(certNumber)}` : undefined
+              qrVerifyUrl: getCertificateVerifyUrl(certNumber)
             }}
           />
         )}

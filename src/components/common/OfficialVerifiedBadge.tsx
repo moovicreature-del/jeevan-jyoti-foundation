@@ -2,6 +2,7 @@ import React from 'react';
 import { ShieldCheck, CheckCircle2, Globe, ExternalLink, Calendar, Lock } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { BrandLogo } from './BrandLogo';
+import { getCertificateVerifyUrl, normalizeShareableUrl } from '../../utils/appUrl';
 
 export interface OfficialVerifiedBadgeProps {
   certificateId: string;
@@ -30,13 +31,9 @@ export const OfficialVerifiedBadge: React.FC<OfficialVerifiedBadgeProps> = ({
   className = '',
   style
 }) => {
-  // Determine site base URL dynamically
-  const baseUrl =
-    typeof window !== 'undefined' && window.location.origin
-      ? window.location.origin
-      : 'https://jeevanjyotifoundation.org';
-
-  const dynamicVerifyUrl = customVerifyUrl || `${baseUrl}/?verify=${encodeURIComponent(certificateId)}`;
+  const dynamicVerifyUrl = customVerifyUrl
+    ? normalizeShareableUrl(customVerifyUrl, certificateId)
+    : getCertificateVerifyUrl(certificateId);
   const displayUrl = dynamicVerifyUrl.replace(/^https?:\/\//, '');
 
   // Dynamic date (defaults to current date for live authenticity, or formatted verificationDate)
@@ -124,7 +121,12 @@ export const OfficialVerifiedBadge: React.FC<OfficialVerifiedBadgeProps> = ({
         style={{ ...style }}
       >
         {showQr && (
-          <div className="p-0.5 bg-white border border-slate-200 rounded shrink-0 shadow-2xs">
+          <a
+            href={dynamicVerifyUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="p-0.5 bg-white border border-slate-200 rounded shrink-0 shadow-2xs block"
+          >
             <QRCodeSVG
               value={dynamicVerifyUrl}
               size={28}
@@ -133,7 +135,7 @@ export const OfficialVerifiedBadge: React.FC<OfficialVerifiedBadgeProps> = ({
               fgColor="#0022B8"
               bgColor="#FFFFFF"
             />
-          </div>
+          </a>
         )}
 
         <div className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
@@ -150,9 +152,14 @@ export const OfficialVerifiedBadge: React.FC<OfficialVerifiedBadgeProps> = ({
             </span>
           </div>
           {showUrlText && (
-            <div className="text-[6.5pt] font-mono text-blue-900 truncate max-w-[190px] font-bold">
+            <a
+              href={dynamicVerifyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[6.5pt] font-mono text-blue-900 hover:underline truncate max-w-[190px] font-bold block"
+            >
               {displayUrl}
-            </div>
+            </a>
           )}
         </div>
       </div>
@@ -205,7 +212,12 @@ export const OfficialVerifiedBadge: React.FC<OfficialVerifiedBadgeProps> = ({
           )}
 
           {showQr && (
-            <div className="p-1 bg-white border border-slate-300 rounded-lg shrink-0 shadow-2xs flex flex-col items-center">
+            <a
+              href={dynamicVerifyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="p-1 bg-white border border-slate-300 rounded-lg shrink-0 shadow-2xs flex flex-col items-center"
+            >
               <QRCodeSVG
                 value={dynamicVerifyUrl}
                 size={qrDim}
@@ -217,7 +229,7 @@ export const OfficialVerifiedBadge: React.FC<OfficialVerifiedBadgeProps> = ({
               <span className="text-[5pt] font-mono font-bold text-gray-500 mt-0.5 uppercase tracking-tighter">
                 OFFICIAL QR
               </span>
-            </div>
+            </a>
           )}
         </div>
       </div>
@@ -315,7 +327,12 @@ export const OfficialVerifiedBadge: React.FC<OfficialVerifiedBadgeProps> = ({
         )}
 
         {showQr && (
-          <div className="p-1 bg-white border border-slate-300 rounded-lg shrink-0 shadow-2xs flex flex-col items-center">
+          <a
+            href={dynamicVerifyUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="p-1 bg-white border border-slate-300 rounded-lg shrink-0 shadow-2xs flex flex-col items-center"
+          >
             <QRCodeSVG
               value={dynamicVerifyUrl}
               size={qrSize}
@@ -327,7 +344,7 @@ export const OfficialVerifiedBadge: React.FC<OfficialVerifiedBadgeProps> = ({
             <span className="text-[5.5pt] font-mono font-bold text-gray-500 mt-0.5 uppercase tracking-tighter">
               OFFICIAL QR
             </span>
-          </div>
+          </a>
         )}
       </div>
     </div>
