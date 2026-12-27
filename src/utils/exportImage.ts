@@ -718,7 +718,7 @@ export async function exportElementAsPdf(
     // Append crisp clickable vector URL bar below social posters OR below centered ID cards
     if (hasAttachedPoster) {
       const appAnchor = anchors.find((a) => (a.getAttribute('href') || '').includes('vercel.app'));
-      const targetAppUrl = appAnchor?.getAttribute('href') || 'https://jeevan-jyoti-foundation-7eso.vercel.app';
+      const targetAppUrl = appAnchor?.getAttribute('href') || 'https://jeevan-jyoti-foundation-7eso.vercel.app/share';
       appendClickableUrlBarToPdf(pdf, pageWidth, pageHeight, offsetY + renderHeight, renderWidth, targetAppUrl);
     } else if (isIdCardDoc && (pageHeight - (offsetY + renderHeight)) >= 16) {
       const verifyAnchor = anchors.find((a) => {
@@ -899,7 +899,7 @@ export async function exportPosterAsClickablePdf(params: {
     width,
     height,
     fileName,
-    appUrl = 'https://jeevan-jyoti-foundation-7eso.vercel.app',
+    appUrl = 'https://jeevan-jyoti-foundation-7eso.vercel.app/share',
     sourceElement
   } = params;
 

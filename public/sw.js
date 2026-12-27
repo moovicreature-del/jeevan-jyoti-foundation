@@ -1,10 +1,10 @@
 // ============================================================================
-// JEEVAN JYOTI FOUNDATION - SERVICE WORKER (LIVE SYNC & AUTO-UPDATE V9)
-// Network-First for HTML/App Bundles so GitHub pushes reflect immediately on live links
+// JEEVAN JYOTI FOUNDATION - SERVICE WORKER (LIVE SYNC & AUTO-UPDATE V11)
+// Network-First for HTML/App Bundles so updates reflect immediately on live links
 // Offline Cache Fallback for Certificates, Official Seal, and Static Assets
 // ============================================================================
 
-const CACHE_NAME = 'jeevan-jyoti-v10-live-sync';
+const CACHE_NAME = 'jeevan-jyoti-v11-share-choice';
 
 // Static branding assets to pre-cache for offline availability
 const ASSETS_TO_CACHE = [
@@ -64,7 +64,7 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
-// Activate Event: Clean up all legacy caches and claim clients immediately
+// Activate Event: Clean up all legacy caches, claim clients immediately, and notify open tabs
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((cacheNames) => {
@@ -76,10 +76,16 @@ self.addEventListener('activate', (event) => {
           }
         })
       );
-    })
+    }).then(() => self.clients.claim())
+      .then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+      .then((clients) => {
+        clients.forEach((client) => {
+          try {
+            client.postMessage({ type: 'SW_UPDATED', cacheName: CACHE_NAME });
+          } catch {}
+        });
+      })
   );
-  // Take control of all open pages immediately
-  return self.clients.claim();
 });
 
 // Fetch Event: Smart routing to prevent stale cache while supporting offline mode

@@ -66,10 +66,21 @@ import { GoogleDriveHubModal } from './components/drive/GoogleDriveHubModal';
 import { StaffHubModal } from './components/staff/StaffHubModal';
 import { NgoMembershipModal } from './components/membership/NgoMembershipModal';
 import { AppSocialShareModal } from './components/common/AppSocialShareModal';
+import {
+  AppActionChoiceModal,
+  openAppActionChoiceModal,
+  isOfficialAppChoiceHref
+} from './components/common/AppActionChoiceModal';
+import { ShareLandingPage } from './components/common/ShareLandingPage';
 
 export function App() {
   const { isLoading: isFirestoreLoading } = useHomeContent();
   const [verifyRouteId, setVerifyRouteId] = useState<string | null>(null);
+  const [isShareLandingRoute, setIsShareLandingRoute] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const cleanPath = (window.location.pathname || '').replace(/\/+$/, '');
+    return cleanPath === '/share';
+  });
 
   // App Social Share & 3D Logo Poster Modal state
   const [showAppSocialShareModal, setShowAppSocialShareModal] = useState<boolean>(false);
@@ -389,7 +400,31 @@ export function App() {
       }
     }
 
+    const handleGlobalAppLinkClick = (e: MouseEvent) => {
+      if (e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      if (anchor.getAttribute('data-bypass-app-choice') === 'true') return;
+      const href = anchor.getAttribute('href');
+      if (isOfficialAppChoiceHref(href)) {
+        e.preventDefault();
+        e.stopPropagation();
+        openAppActionChoiceModal(href || undefined);
+      }
+    };
+
+    const handleShareRoutePopState = () => {
+      const cleanPath = (window.location.pathname || '').replace(/\/+$/, '');
+      setIsShareLandingRoute(cleanPath === '/share');
+    };
+
+    document.addEventListener('click', handleGlobalAppLinkClick, true);
+    window.addEventListener('popstate', handleShareRoutePopState);
+
     return () => {
+      document.removeEventListener('click', handleGlobalAppLinkClick, true);
+      window.removeEventListener('popstate', handleShareRoutePopState);
       window.removeEventListener('open-staff-modal', handleOpenStaffEvent);
       window.removeEventListener('open-staff-registration', handleOpenStaffReg);
       window.removeEventListener('open-staff-id-card', handleOpenStaffCard);
@@ -421,6 +456,23 @@ export function App() {
       }
     }, 50);
   };
+
+  // Dedicated /share landing route (2-option Website / App Download screen)
+  if (isShareLandingRoute) {
+    return (
+      <ErrorBoundary>
+        <ShareLandingPage
+          onOpenWebsite={() => {
+            setIsShareLandingRoute(false);
+            if (typeof window !== 'undefined' && window.history?.replaceState) {
+              window.history.replaceState({}, '', '/');
+            }
+          }}
+        />
+        <Toaster position="top-center" reverseOrder={false} />
+      </ErrorBoundary>
+    );
+  }
 
   // If user requested a direct verification page
   if (verifyRouteId) {
@@ -924,6 +976,8 @@ export function App() {
               initialTab={appShareTab}
             />
           )}
+          {/* 17. Global 2-Option Website / App Install Choice Modal */}
+          <AppActionChoiceModal />
           {/* Global Toast Notification Container */}
           <Toaster position="top-center" reverseOrder={false} />
       </ErrorBoundary>

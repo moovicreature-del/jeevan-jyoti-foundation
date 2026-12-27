@@ -4,6 +4,15 @@
 // ============================================================================
 
 export const OFFICIAL_PUBLIC_APP_URL = 'https://jeevan-jyoti-foundation-7eso.vercel.app';
+export const OFFICIAL_PUBLIC_SHARE_URL = `${OFFICIAL_PUBLIC_APP_URL}/share`;
+
+/**
+ * Returns the public /share landing URL that shows the 2-option screen:
+ * 1) Open Website, 2) Download / Install App.
+ */
+export function getAppShareLandingUrl(): string {
+  return OFFICIAL_PUBLIC_SHARE_URL;
+}
 
 /**
  * Returns the publicly accessible production base URL for shareable links & QR codes.

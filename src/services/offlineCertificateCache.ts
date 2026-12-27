@@ -377,10 +377,56 @@ export function getLastVerifiedPhoneNumber(): string | null {
  * Appends a cache-busting timestamp version to the Service Worker registration,
  * and triggers background prefetching of core branding assets with query timestamps.
  */
+const APP_BUILD_VERSION_KEY = 'jjf_app_build_version';
+const APP_VERSION_RELOAD_GUARD = 'jjf_version_reloaded_for';
+
+async function checkAndClearStaleCachesForNewVersion(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const remoteVersion = typeof data?.version === 'string' ? data.version.trim() : '';
+    if (!remoteVersion) return;
+
+    const storedVersion = localStorage.getItem(APP_BUILD_VERSION_KEY);
+    if (storedVersion && storedVersion !== remoteVersion) {
+      // Clear ONLY HTTP/CacheStorage entries — NEVER touch localStorage user data!
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys
+            .filter((k) => k !== 'jeevan-jyoti-v11-share-choice')
+            .map((k) => caches.delete(k))
+        );
+      }
+      localStorage.setItem(APP_BUILD_VERSION_KEY, remoteVersion);
+
+      const alreadyReloadedFor = sessionStorage.getItem(APP_VERSION_RELOAD_GUARD);
+      if (alreadyReloadedFor !== remoteVersion) {
+        sessionStorage.setItem(APP_VERSION_RELOAD_GUARD, remoteVersion);
+        window.location.reload();
+      }
+    } else if (!storedVersion) {
+      localStorage.setItem(APP_BUILD_VERSION_KEY, remoteVersion);
+    }
+  } catch {
+    // Non-fatal offline check
+  }
+}
+
 export function registerCertificateServiceWorker(): void {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
     return;
   }
+
+  // Listen for SW update messages (v11+) to keep clients synchronized immediately
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.data?.type === 'SW_UPDATED') {
+      console.log('🚀 [PWA] Active cache upgraded:', event.data.cacheName);
+      window.dispatchEvent(new CustomEvent('jjf-sw-updated', { detail: event.data }));
+    }
+  });
 
   // When a new Service Worker takes control, notify in background without interrupting active work
   navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -389,13 +435,21 @@ export function registerCertificateServiceWorker(): void {
   });
 
   const register = () => {
-    // Register clean /sw.js with root scope
+    // Register clean /sw.js with root scope and updateViaCache: 'none' so updates are fetched immediately
     const swUrl = '/sw.js';
 
     navigator.serviceWorker
-      .register(swUrl, { scope: '/' })
+      .register(swUrl, { scope: '/', updateViaCache: 'none' })
       .then((registration) => {
         console.log('Jeevan Jyoti PWA Service Worker active with scope:', registration.scope);
+
+        // Immediately check for a newer service worker version
+        try {
+          registration.update().catch(() => {});
+        } catch {}
+
+        // Also check version.json so deployed updates purge stale CacheStorage safely
+        checkAndClearStaleCachesForNewVersion().catch(() => {});
 
         // Check for updates when a new worker is found
         registration.addEventListener('updatefound', () => {
@@ -404,17 +458,21 @@ export function registerCertificateServiceWorker(): void {
 
           newWorker.addEventListener('statechange', () => {
             if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-              console.log('✨ [PWA] Background service worker update cached.');
+              console.log('✨ [PWA] Background service worker update cached. Activating immediately...');
+              try {
+                newWorker.postMessage({ type: 'SKIP_WAITING' });
+              } catch {}
             }
           });
         });
 
-        // Periodic background update check every 30 minutes (non-intrusive)
+        // Periodic background update check every 15 minutes (non-intrusive)
         setInterval(() => {
           try {
-            registration.update();
+            registration.update().catch(() => {});
+            checkAndClearStaleCachesForNewVersion().catch(() => {});
           } catch {}
-        }, 30 * 60 * 1000);
+        }, 15 * 60 * 1000);
 
         // Notify app that Service Worker is registered
         window.dispatchEvent(new CustomEvent('jjf-sw-ready', { detail: { scope: registration.scope } }));

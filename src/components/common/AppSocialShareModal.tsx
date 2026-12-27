@@ -35,6 +35,8 @@ import toast from 'react-hot-toast';
 import { FOUNDATION_INFO } from '../../data/foundationData';
 import { exportPosterAsClickablePdf } from '../../utils/exportImage';
 import { BrandLogo } from './BrandLogo';
+import { openAppActionChoiceModal } from './AppActionChoiceModal';
+import { OFFICIAL_PUBLIC_APP_URL, OFFICIAL_PUBLIC_SHARE_URL } from '../../utils/appUrl';
 
 interface AppSocialShareModalProps {
   isOpen: boolean;
@@ -56,7 +58,14 @@ export const AppSocialShareModal: React.FC<AppSocialShareModalProps> = ({
   const [cardFormat, setCardFormat] = useState<'portrait' | 'square'>('portrait');
   const shareCardRef = useRef<HTMLDivElement | null>(null);
 
-  const appUrl = 'https://jeevan-jyoti-foundation-7eso.vercel.app';
+  const appUrl = OFFICIAL_PUBLIC_APP_URL;
+  const appShareUrl = OFFICIAL_PUBLIC_SHARE_URL;
+
+  const handleOpenAppChoice = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openAppActionChoiceModal(appUrl);
+  };
 
   // Trigger joyous festive confetti on modal open
   useEffect(() => {
@@ -235,7 +244,7 @@ export const AppSocialShareModal: React.FC<AppSocialShareModalProps> = ({
         width: actualWidth,
         height: actualHeight,
         fileName: `JJF_App_Clickable_Poster_${Date.now()}.pdf`,
-        appUrl,
+        appUrl: appShareUrl,
         sourceElement: node
       });
 
@@ -505,8 +514,20 @@ export const AppSocialShareModal: React.FC<AppSocialShareModalProps> = ({
                   <div>• 📜 डिजिटल स्वयंसेवक व दान प्रमाण पत्र सत्यापन</div>
                 </div>
 
-                {/* QR Code & Full-Text Touch-to-Open Link Strip */}
-                <div className="w-full max-w-sm pt-2 border-t border-amber-400/30 space-y-2">
+                {/* QR Code & Full-Text Touch-to-Open Link Strip (Entire strip opens 2-option modal) */}
+                <div
+                  onClick={handleOpenAppChoice}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openAppActionChoiceModal(appUrl);
+                    }
+                  }}
+                  className="w-full max-w-sm pt-2 border-t border-amber-400/30 space-y-2 cursor-pointer"
+                  title="क्लिक करें: Website खोलें या App डाउनलोड/इंस्टॉल करें"
+                >
                   <div className="flex items-center justify-between gap-3 w-full">
                     <div className="text-left text-[10px] space-y-1 min-w-0">
                       <div className="font-black text-amber-300">📲 सीधे ऐप पर जाएं (Tap / Scan QR):</div>
@@ -516,15 +537,13 @@ export const AppSocialShareModal: React.FC<AppSocialShareModalProps> = ({
                     </div>
 
                     <a
-                      href={appUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      title={`क्लिक करके ऐप खोलें: ${appUrl}`}
+                      href={appShareUrl}
+                      onClick={handleOpenAppChoice}
+                      title="क्लिक करें: Website खोलें या App डाउनलोड करें"
                       className="relative z-30 pointer-events-auto p-1.5 bg-white rounded-xl shadow-md border-2 border-amber-400 shrink-0 ring-2 ring-amber-400/40 hover:scale-105 active:scale-95 transition-transform cursor-pointer"
                     >
                       <QRCodeSVG
-                        value={appUrl}
+                        value={appShareUrl}
                         size={58}
                         level="H"
                         fgColor="#0f172a"
@@ -539,14 +558,12 @@ export const AppSocialShareModal: React.FC<AppSocialShareModalProps> = ({
                     </a>
                   </div>
 
-                  {/* Full-Width High-Contrast Plaintext URL Pill (Zero Truncation + Live Clickable + PDF Hyperlink) */}
+                  {/* Full-Width High-Contrast Plaintext URL Pill (Opens 2-option modal on click + /share link in PDF) */}
                   <a
-                    href={appUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
+                    href={appShareUrl}
+                    onClick={handleOpenAppChoice}
                     className="relative z-30 pointer-events-auto w-full px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 hover:from-amber-300 hover:to-yellow-200 text-stone-950 font-mono text-[9px] sm:text-[10.5px] font-black shadow-md flex items-center justify-center gap-1.5 transition cursor-pointer border border-amber-200 whitespace-nowrap"
-                    title={`क्लिक करके ऐप खोलें: ${appUrl}`}
+                    title="क्लिक करें: Website खोलें या App डाउनलोड करें"
                   >
                     <span className="shrink-0">🔗</span>
                     <span>{appUrl}</span>
@@ -773,11 +790,9 @@ export const AppSocialShareModal: React.FC<AppSocialShareModalProps> = ({
                 <div className="text-[10px] uppercase font-bold text-slate-400">सीधा वेबसाइट / ऐप लिंक:</div>
                 <a
                   href={appUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={handleOpenAppChoice}
                   className="text-xs font-mono font-bold text-amber-300 hover:text-yellow-200 underline underline-offset-2 truncate block cursor-pointer"
-                  title={`क्लिक करके ऐप खोलें: ${appUrl}`}
+                  title="क्लिक करें: Website खोलें या App डाउनलोड करें"
                 >
                   {appUrl}
                 </a>
@@ -785,11 +800,9 @@ export const AppSocialShareModal: React.FC<AppSocialShareModalProps> = ({
               <div className="flex items-center gap-1.5 shrink-0">
                 <a
                   href={appUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={handleOpenAppChoice}
                   className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer shadow-xs transition flex items-center gap-1"
-                  title={`सीधे ऐप खोलें: ${appUrl}`}
+                  title="क्लिक करें: Website खोलें या App डाउनलोड करें"
                 >
                   <span>खोलें</span>
                   <ExternalLink className="w-3 h-3" />

@@ -34,6 +34,8 @@ import {
 import { toPng } from 'html-to-image';
 import { QRCodeCanvas } from 'qrcode.react';
 import { PosterAppOpenQR } from '../common/PosterAppOpenQR';
+import { openAppActionChoiceModal } from '../common/AppActionChoiceModal';
+import { OFFICIAL_PUBLIC_APP_URL, OFFICIAL_PUBLIC_SHARE_URL } from '../../utils/appUrl';
 import { compressImageToSafeDataUrl } from '../../utils/imageOptimizer';
 import { exportPosterAsClickablePdf } from '../../utils/exportImage';
 import toast from 'react-hot-toast';
@@ -940,7 +942,7 @@ export const DailyWisdomTab: React.FC<DailyWisdomTabProps> = ({
   const handleDirectPdfDownload = async () => {
     setIsDownloading(true);
     const toastId = toast.loading('📄 क्लिकेबल PDF पोस्टर तैयार हो रहा है (डाउनलोड के बाद भी लिंक काम करेगा)...');
-    const OFFICIAL_APP_URL = 'https://jeevan-jyoti-foundation-7eso.vercel.app';
+    const OFFICIAL_APP_URL = OFFICIAL_PUBLIC_SHARE_URL;
 
     try {
       const { dataUrl, fileName } = await renderDailyWisdomPosterCanvas();
@@ -1325,29 +1327,31 @@ export const DailyWisdomTab: React.FC<DailyWisdomTabProps> = ({
                       </div>
                     </div>
                     <div className="shrink-0">
-                      <PosterAppOpenQR size={38} variant="compact" customUrl="https://jeevan-jyoti-foundation-7eso.vercel.app" />
+                      <PosterAppOpenQR size={38} variant="compact" />
                     </div>
                   </div>
                   <a
-                    href="https://jeevan-jyoti-foundation-7eso.vercel.app"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
+                    href={OFFICIAL_PUBLIC_SHARE_URL}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      openAppActionChoiceModal(OFFICIAL_PUBLIC_APP_URL);
+                    }}
                     className="relative z-30 pointer-events-auto w-full py-1 px-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-mono font-black text-[8px] sm:text-[9px] flex items-center justify-center gap-1 cursor-pointer shadow-sm border border-amber-200 whitespace-nowrap"
-                    title="क्लिक करके ऐप खोलें: https://jeevan-jyoti-foundation-7eso.vercel.app"
+                    title="क्लिक करें: Website खोलें या App डाउनलोड करें"
                   >
                     <span>🔗</span>
-                    <span>https://jeevan-jyoti-foundation-7eso.vercel.app</span>
+                    <span>{OFFICIAL_PUBLIC_APP_URL}</span>
                   </a>
                 </div>
               </div>
             </div>
 
-            {/* Hidden Offscreen QR Canvas for 1080p Canvas Export */}
+            {/* Hidden Offscreen QR Canvas for 1080p Canvas Export (encodes /share 2-option page) */}
             <div className="hidden" aria-hidden="true">
               <QRCodeCanvas
                 id="daily-wisdom-qr-canvas"
-                value="https://jeevan-jyoti-foundation-7eso.vercel.app"
+                value={OFFICIAL_PUBLIC_SHARE_URL}
                 size={300}
                 level="H"
                 includeMargin={true}

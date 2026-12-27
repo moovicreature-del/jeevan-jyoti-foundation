@@ -43,6 +43,8 @@ import {
 import toast from 'react-hot-toast';
 import { toPng } from 'html-to-image';
 import { QRCodeCanvas } from 'qrcode.react';
+import { openAppActionChoiceModal } from '../common/AppActionChoiceModal';
+import { OFFICIAL_PUBLIC_APP_URL, OFFICIAL_PUBLIC_SHARE_URL } from '../../utils/appUrl';
 import { PosterAppOpenQR } from '../common/PosterAppOpenQR';
 import { exportPosterAsClickablePdf } from '../../utils/exportImage';
 import { RoyalFourCorners, RoyalCenterFlourish } from '../common/RoyalCertificateBorder';
@@ -1659,7 +1661,7 @@ export const MotivationalQuotesPosterStudio: React.FC<Props> = ({ onClose, isMod
   const handleDownloadPosterPdf = async () => {
     setIsGenerating(true);
     const toastId = toast.loading('📄 क्लिकेबल PDF पोस्टर तैयार हो रहा है (डाउनलोड के बाद भी लिंक काम करेगा)...');
-    const OFFICIAL_APP_URL = 'https://jeevan-jyoti-foundation-7eso.vercel.app';
+    const OFFICIAL_APP_URL = OFFICIAL_PUBLIC_SHARE_URL;
 
     try {
       const { canvas, dataUrl, file } = await renderPosterCanvas();
@@ -3120,27 +3122,29 @@ export const MotivationalQuotesPosterStudio: React.FC<Props> = ({ onClose, isMod
                   )}
                 </div>
 
-                {/* Bottom Full-Text App Link Strip (Visible in PNG download + Clickable in Live Preview & PDF) */}
+                {/* Bottom Full-Text App Link Strip (Visible in PNG download + Opens 2-Option Modal + /share in PDF) */}
                 <a
-                  href="https://jeevan-jyoti-foundation-7eso.vercel.app"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  title="क्लिक करके ऐप खोलें: https://jeevan-jyoti-foundation-7eso.vercel.app"
+                  href={OFFICIAL_PUBLIC_SHARE_URL}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openAppActionChoiceModal(OFFICIAL_PUBLIC_APP_URL);
+                  }}
+                  title="क्लिक करें: Website खोलें या App डाउनलोड करें"
                   className="relative z-30 pointer-events-auto w-full mt-2 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 hover:brightness-105 text-stone-950 border border-amber-300 shadow-md flex items-center justify-center gap-1.5 text-[9.5px] sm:text-[10.5px] font-mono font-black tracking-tight transition cursor-pointer whitespace-nowrap"
                 >
                   <ExternalLink className="w-3 h-3 text-stone-900 shrink-0" />
-                  <span>https://jeevan-jyoti-foundation-7eso.vercel.app</span>
+                  <span>{OFFICIAL_PUBLIC_APP_URL}</span>
                 </a>
               </div>
             )}
             </div>
 
-            {/* Hidden Offscreen QR Canvas for 1080p Canvas Export */}
+            {/* Hidden Offscreen QR Canvas for 1080p Canvas Export (encodes /share 2-option page) */}
             <div className="hidden" aria-hidden="true">
               <QRCodeCanvas
                 id="quotes-poster-app-qr-canvas"
-                value="https://jeevan-jyoti-foundation-7eso.vercel.app"
+                value={OFFICIAL_PUBLIC_SHARE_URL}
                 size={300}
                 level="H"
                 includeMargin={true}
